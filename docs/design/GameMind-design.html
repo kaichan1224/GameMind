@@ -268,7 +268,7 @@ html { scroll-behavior: smooth; }
       <tr><td class="id">NFR-01</td><td>移植性</td><td>ランタイムは netstandard2.1 のみ。<code>unsafe</code>・Reflection.Emit・<code>dynamic</code>・ネイティブ DLL を使わない。IL2CPP と WebGL で動く。</td></tr>
       <tr><td class="id">NFR-02</td><td>依存</td><td>外部パッケージ依存ゼロ（テストと CLI を除く）。Unity 依存はホスト層のアセンブリだけに閉じる。</td></tr>
       <tr><td class="id">NFR-03</td><td>メモリ</td><td>探索ループは定常状態で1シミュレーションあたりのヒープ割り当てゼロを目標とする（ノードはプールから取る）。利用者の <code>Clone</code> による割り当ては除く。</td></tr>
-      <tr><td class="id">NFR-04</td><td>速度</td><td>行列積は SIMD（<code>Vector&lt;T&gt;</code>）と マルチスレッドで高速化する。目標：小型 ResMLP（隠れ層128×4ブロック）の推論がデスクトップ CPU で 1 回 50µs 以下。M3 で計測して確定する。</td></tr>
+      <tr><td class="id">NFR-04</td><td>速度</td><td>行列積は SIMD（<code>Vector&lt;T&gt;</code>）と マルチスレッドで高速化する。目標（M3 で確定）：小型 ResMLP（隠れ層128×4ブロック）のバッチ 1 推論がデスクトップ CPU（SIMD 有効）で 1 回 50µs 以下。M3 の実測は Apple M2 で約 19µs（スカラー経路は約 78µs）、単一スレッドの行列積は約 40 GFLOPS。</td></tr>
       <tr><td class="id">NFR-05</td><td>再現性</td><td>乱数は自前の <code>IRng</code>（xoshiro256**）。<code>System.Random</code> は使わない（実装がランタイムごとに違うため）。</td></tr>
       <tr><td class="id">NFR-06</td><td>スレッド</td><td>ネットは推論のみ複数スレッドで共有可。<code>Mcts</code>・評価器・<code>IRng</code> はスレッドごとに作る。違反はデバッグビルドで検出する。</td></tr>
       <tr><td class="id">NFR-07</td><td>互換性</td><td>Semantic Versioning。公開インターフェースの破壊的変更はメジャー版でのみ行う。<code>.gmm</code> は形式バージョンを持ち、旧形式を読める。</td></tr>

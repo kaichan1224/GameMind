@@ -88,6 +88,7 @@ namespace GameMind.Tests.Search
         public MatrixGameState Determinize(MatrixGameState s, int observer, IRng rng) => Clone(s);
     }
 
+    [Collection(TimingCollection.Name)]
     public class AllocationAndParallelTests
     {
         private readonly ITestOutputHelper output;
@@ -163,7 +164,9 @@ namespace GameMind.Tests.Search
             MaxEdges = 1 << 23, // 約 220 手 × 3 万ノード。プールが尽きると展開が止まり速度を正しく測れない
         };
 
+        // 速度の判定は共有ランナーでぶれるので計測扱い（CI では除外、手元で dotnet test --filter Category=Perf）
         [Fact]
+        [Trait("Category", "Perf")]
         public void TreeParallelScalesWithCores()
         {
             int cores = Environment.ProcessorCount;
