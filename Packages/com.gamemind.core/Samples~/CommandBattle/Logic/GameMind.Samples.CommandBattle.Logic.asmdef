@@ -1,0 +1,16 @@
+{
+  "name": "GameMind.Samples.CommandBattle.Logic",
+  "rootNamespace": "GameMind.Samples",
+  "references": [
+    "GameMind.Core"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": true
+}

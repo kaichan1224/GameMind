@@ -1,0 +1,22 @@
+{
+  "name": "GameMind.Samples.Gomoku",
+  "rootNamespace": "GameMind.Samples",
+  "references": [
+    "GameMind.Core",
+    "GameMind.Search",
+    "GameMind.Neural",
+    "GameMind.Training",
+    "GameMind.Explainability",
+    "GameMind.Unity",
+    "GameMind.Samples.Gomoku.Logic"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

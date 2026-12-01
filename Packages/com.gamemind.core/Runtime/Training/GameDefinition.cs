@@ -99,6 +99,15 @@ namespace GameMind.Training
         /// <summary>局面を文字列にする（ログ用）。</summary>
         public virtual string Describe(TState state) => state?.ToString() ?? "";
 
+        /// <summary>行動を人が読める名前にする（説明の表示用）。既定は <c>ToString()</c>。</summary>
+        public virtual string DescribeAction(TState state, int player, TAction action) => action == null ? "null" : action.ToString();
+
+        /// <summary>
+        /// 反実仮想（「もし〜だったら」）で試す局面の書き換えの候補。CLI の explain がこれを使って決め手を探す。既定は空。
+        /// 書き換えは渡された複製に対して行い、元の局面を変えないこと。
+        /// </summary>
+        public virtual IReadOnlyList<StateEdit<TState>> CreateCounterfactualEdits(TState state, int player) => Array.Empty<StateEdit<TState>>();
+
         /// <inheritdoc />
         public virtual void Configure(JsonValue settings)
         {
@@ -151,5 +160,22 @@ namespace GameMind.Training
 
         /// <summary>何を確かめるか。</summary>
         public string Description { get; }
+    }
+
+    /// <summary>反実仮想で試す局面の書き換え（名前と、複製を書き換える処理）。</summary>
+    public sealed class StateEdit<TState>
+    {
+        /// <summary>書き換えを作る。</summary>
+        public StateEdit(string label, Action<TState> edit)
+        {
+            Label = label ?? throw new ArgumentNullException(nameof(label));
+            Edit = edit ?? throw new ArgumentNullException(nameof(edit));
+        }
+
+        /// <summary>説明に使う名前（例：「味方の HP が半分」）。</summary>
+        public string Label { get; }
+
+        /// <summary>局面の複製を書き換える処理。</summary>
+        public Action<TState> Edit { get; }
     }
 }

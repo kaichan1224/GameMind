@@ -109,75 +109,6 @@ namespace GameMind.Samples.Training
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// 五目並べの観測（4 面）：自分の石・相手の石・直前の着手・盤内（すべて 1、端をネットに知らせる）。
-    /// spatial が真なら Spatial（n × n × 4、NHWC、ResNet 用）、偽なら面ごとに並べた Vector（4 × n × n、ResMLP 用）。
-    /// </summary>
-    public sealed class GomokuEncoder : IStateEncoder<GomokuState>
-    {
-        private readonly bool spatial;
-
-        /// <param name="boardSize">盤の一辺。</param>
-        /// <param name="spatial">Spatial（NHWC）で出すか、面ごとの Vector で出すか。</param>
-        public GomokuEncoder(int boardSize, bool spatial = true)
-        {
-            BoardSize = boardSize;
-            this.spatial = spatial;
-            Shape = spatial ? EncoderShape.Spatial(4, boardSize, boardSize) : EncoderShape.Vector(4 * boardSize * boardSize);
-        }
-
-        /// <summary>盤の一辺。</summary>
-        public int BoardSize { get; }
-
-        /// <inheritdoc />
-        public EncoderShape Shape { get; }
-
-        /// <inheritdoc />
-        public int Encode(GomokuState state, int perspective, Span<float> destination)
-        {
-            int n = BoardSize, cells = n * n;
-            // 点 cell・面 ch の位置：NHWC なら cell * 4 + ch、面ごとなら ch * cells + cell
-            int cs = spatial ? 4 : 1, ps = spatial ? 1 : cells;
-            byte own = (byte)(perspective + 1);
-            for (int r = 0; r < n; r++)
-            {
-                for (int c = 0; c < n; c++)
-                {
-                    int o = (r * n + c) * cs;
-                    byte v = state.Board[GomokuState.Index(r, c)];
-                    if (v == own) destination[o] = 1f;
-                    else if (v == 1 || v == 2) destination[o + ps] = 1f;
-                    destination[o + 3 * ps] = 1f;
-                }
-            }
-            if (state.LastMove >= 0)
-            {
-                int r = state.LastMove / GomokuState.Size, c = state.LastMove % GomokuState.Size;
-                destination[(r * n + c) * cs + 2 * ps] = 1f;
-            }
-            return 1;
-        }
-    }
-
-    /// <summary>五目並べの行動空間：15×15 の点の番号 → n × n の番号（左上の n × n だけを使う）。</summary>
-    public sealed class GomokuActionSpace : IActionSpace<int>
-    {
-        /// <param name="boardSize">盤の一辺。</param>
-        public GomokuActionSpace(int boardSize)
-        {
-            BoardSize = boardSize;
-        }
-
-        /// <summary>盤の一辺。</summary>
-        public int BoardSize { get; }
-
-        /// <inheritdoc />
-        public int Size => BoardSize * BoardSize;
-
-        /// <inheritdoc />
-        public int ToIndex(int action) => (action / GomokuState.Size) * BoardSize + action % GomokuState.Size;
-    }
-
-    /// <summary>
     /// 五目並べの学習定義。設定 JSON の "boardSize"（5〜15、既定 9）で盤の大きさを変える（CPU で学習を現実的な時間に収めるため）。
     /// "network" で "resnet"（既定、畳み込み）か "resmlp"（全結合。CPU では数倍速い）を選び、"channels"・"blocks" で大きさを決める。
     /// 対称性は 8 通り、探索は MCTS-Solver（五の点のヒント）を使う。比較用の純 MCTS はランダム・ロールアウト。
@@ -265,6 +196,12 @@ namespace GameMind.Samples.Training
 
         /// <inheritdoc />
         public override string Describe(GomokuState state) => state.ToString();
+
+        /// <summary>行動を「H8」のような座標（列は A から、行は 1 から）にする。</summary>
+        public override string DescribeAction(GomokuState state, int player, int action) => GomokuGame.Coordinate(action);
+
+        /// <summary>マス番号を座標の文字列にする。</summary>
+        public static string Coordinate(int cell) => ((char)('A' + cell % GomokuState.Size)).ToString() + (cell / GomokuState.Size + 1);
     }
 
     // ------------------------------------------------------------------
@@ -430,6 +367,30 @@ namespace GameMind.Samples.Training
 
         /// <inheritdoc />
         public override IReadOnlyList<Scenario<BattleState>> CreateScenarios() => BattleScenarios.Create();
+
+        /// <summary>行動を技の名前か「交代: 名前」にする。</summary>
+        public override string DescribeAction(BattleState state, int player, int action) => BattleGame.ActionName(state, player, action);
+
+        /// <summary>行動の名前（技の名前、または「交代: 名前」）。</summary>
+        public static string ActionName(BattleState s, int side, int action)
+        {
+            if (action >= BattleRules.SwitchBase)
+                return "交代: " + BattleData.Species[s.Species[s.Unit(side, action - BattleRules.SwitchBase)]].Name;
+            return BattleData.Moves[s.Moves[s.ActiveUnit(side) * BattleState.MoveSlots + action]].Name;
+        }
+
+        /// <summary>反実仮想の候補：自分・相手の場に出ているユニットの HP を変える。</summary>
+        public override IReadOnlyList<StateEdit<BattleState>> CreateCounterfactualEdits(BattleState state, int player)
+        {
+            int me = state.ActiveUnit(player), foe = state.ActiveUnit(1 - player);
+            int myHp = state.Hp[me], foeHp = state.Hp[foe];
+            return new[]
+            {
+                new StateEdit<BattleState>("自分の HP が半分", s => s.Hp[me] = Math.Max(1, myHp / 2)),
+                new StateEdit<BattleState>("自分の HP が 1/4", s => s.Hp[me] = Math.Max(1, myHp / 4)),
+                new StateEdit<BattleState>("相手の HP が半分", s => s.Hp[foe] = Math.Max(1, foeHp / 2)),
+            };
+        }
     }
 
     /// <summary>コマンドバトルで「意図のある行動」を確かめる場面集（席 0 の行動を見る）。</summary>

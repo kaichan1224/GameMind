@@ -5,6 +5,32 @@
   "description": "Pure C# AI framework for turn-based and other non-real-time games: MCTS (Gumbel, ISMCTS, MCCFR), self-play reinforcement learning, neural networks and explainable AI with zero external dependencies.",
   "unity": "2021.3",
   "license": "MIT",
-  "keywords": ["ai", "mcts", "alphazero", "reinforcement-learning", "game-ai", "xai"],
-  "author": { "name": "GameMind contributors" }
+  "keywords": [
+    "ai",
+    "mcts",
+    "alphazero",
+    "reinforcement-learning",
+    "game-ai",
+    "xai"
+  ],
+  "author": {
+    "name": "GameMind contributors"
+  },
+  "samples": [
+    {
+      "displayName": "Gomoku (9x9) with a trained model",
+      "description": "Play Gomoku against an AI that uses a model trained by self-play with the GameMind CLI. Shows hints and the AI's visit distribution on the board.",
+      "path": "Samples~/Gomoku"
+    },
+    {
+      "displayName": "Command Battle",
+      "description": "A 3-vs-3 simultaneous-move battle with hidden teams. The AI explains its choice, predicts yours and runs counterfactuals.",
+      "path": "Samples~/CommandBattle"
+    },
+    {
+      "displayName": "Leduc Poker",
+      "description": "Leduc Hold'em against an AI that searches without peeking at your card (determinized MCTS). Includes hints and a chip tally.",
+      "path": "Samples~/Poker"
+    }
+  ]
 }

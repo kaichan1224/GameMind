@@ -24,9 +24,7 @@ namespace GameMind.Cli
 
     internal static class Program
     {
-        /// <summary>
-        /// サブコマンドの一覧。export / verify は M6 で実装する（名前だけ予約し、コマンド体系を拡張できるようにしておく）。
-        /// </summary>
+        /// <summary>サブコマンドの一覧。</summary>
         private static readonly ICommand[] Commands =
         {
             new TrainCommand(),
@@ -34,12 +32,15 @@ namespace GameMind.Cli
             new DistillCommand(),
             new ArenaCommand(),
             new RecordCommand(),
-            new ReservedCommand("export", "量子化・検証データ付きで .gmm を書き出す（M6 で実装予定）"),
-            new ReservedCommand("verify", "Mono / IL2CPP での推論照合（M6 で実装予定）"),
-            new ReservedCommand("explain", "探索の説明を出力する（M5 / M6 で実装予定）"),
+            new ExportCommand(),
+            new VerifyCommand(),
+            new ExplainCommand(),
         };
 
-        private static int Main(string[] argv)
+        private static int Main(string[] argv) => Run(argv);
+
+        /// <summary>コマンドを実行する（テストからも呼ぶ）。</summary>
+        internal static int Run(string[] argv)
         {
             CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;

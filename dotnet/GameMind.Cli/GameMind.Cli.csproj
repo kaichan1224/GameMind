@@ -16,6 +16,9 @@
     <TieredPGO>true</TieredPGO>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="GameMind.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../GameMind/GameMind.csproj" />
     <ProjectReference Include="../GameMind.Samples/GameMind.Samples.csproj" />
   </ItemGroup>

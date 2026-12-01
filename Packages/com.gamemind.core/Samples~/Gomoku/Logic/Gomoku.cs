@@ -66,6 +66,9 @@ namespace GameMind.Samples.Gomoku
         /// <summary>各点の石（0 = 空、1 = 黒（先手）、2 = 白、3 = 壁）。方向ごとの連の数え上げに使う。</summary>
         internal readonly byte[] Board = new byte[Cells];
 
+        /// <summary>点 cell の石（0 = 空、1 = 黒、2 = 白、3 = 壁）。表示用。</summary>
+        public byte At(int cell) => Board[cell];
+
         /// <summary>手番（0 = 黒、1 = 白）。</summary>
         public int Turn;
 

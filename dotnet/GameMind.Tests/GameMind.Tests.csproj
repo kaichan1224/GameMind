@@ -13,5 +13,6 @@
   <ItemGroup>
     <ProjectReference Include="../GameMind/GameMind.csproj" />
     <ProjectReference Include="../GameMind.Samples/GameMind.Samples.csproj" />
+    <ProjectReference Include="../GameMind.Cli/GameMind.Cli.csproj" />
   </ItemGroup>
 </Project>

@@ -4,6 +4,10 @@
     <RootNamespace>GameMind.Samples</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <!-- 五目並べ・コマンドバトル・ポーカーのロジックは Unity のサンプル（UPM の Samples~）と同じソースを使う -->
+    <Compile Include="../../Packages/com.gamemind.core/Samples~/*/Logic/**/*.cs" LinkBase="SampleLogic" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../GameMind/GameMind.csproj" />
   </ItemGroup>
 </Project>
