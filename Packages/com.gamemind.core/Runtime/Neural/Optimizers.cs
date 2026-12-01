@@ -30,7 +30,8 @@ namespace GameMind.Neural
         /// <summary>全パラメータの勾配を 0 にする。</summary>
         public void ZeroGrad()
         {
-            foreach (var p in Parameters) p.Value.ZeroGrad();
+            var ps = Parameters;
+            for (int i = 0; i < ps.Count; i++) ps[i].Value.ZeroGrad();
         }
     }
 
@@ -208,8 +209,9 @@ namespace GameMind.Neural
         public static float GlobalNorm(IReadOnlyList<Parameter> parameters)
         {
             double s = 0;
-            foreach (var p in parameters)
+            for (int i = 0; i < parameters.Count; i++)
             {
+                var p = parameters[i];
                 var g = p.Value.Grad;
                 if (g == null) continue;
                 for (int j = 0; j < p.Length; j++) s += (double)g[j] * g[j];
@@ -224,8 +226,9 @@ namespace GameMind.Neural
             if (norm > maxNorm && norm > 0f)
             {
                 float k = maxNorm / norm;
-                foreach (var p in parameters)
+                for (int i = 0; i < parameters.Count; i++)
                 {
+                    var p = parameters[i];
                     var g = p.Value.Grad;
                     if (g == null) continue;
                     for (int j = 0; j < p.Length; j++) g[j] *= k;

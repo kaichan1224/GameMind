@@ -370,7 +370,8 @@ namespace GameMind.Neural
             get
             {
                 long n = 0;
-                foreach (var p in store.Parameters) n += p.Length;
+                var ps = store.Parameters;
+                for (int i = 0; i < ps.Count; i++) n += ps[i].Length;
                 return n;
             }
         }
@@ -472,7 +473,8 @@ namespace GameMind.Neural
         /// <summary>全パラメータの勾配を 0 にする。</summary>
         public void ZeroGrad()
         {
-            foreach (var p in store.Parameters) p.Value.ZeroGrad();
+            var ps = store.Parameters;
+            for (int i = 0; i < ps.Count; i++) ps[i].Value.ZeroGrad();
         }
     }
 }
