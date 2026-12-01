@@ -12,7 +12,8 @@ namespace GameMind
     /// <item>訪問数と価値は <see cref="Interlocked"/> で更新する（ロックなし）。</item>
     /// <item>仮想損失：選択中の辺を「負けた訪問」として一時的に数え、スレッドが同じ枝に集中しないようにする。</item>
     /// <item>展開は CAS（CompareExchange）で 1 スレッドだけが行う。展開中のノードに来た他のスレッドはその局面を評価して戻る。</item>
-    /// <item>ノードと辺は固定長のプール（<see cref="SearchConfig.MaxNodes"/>）。尽きたら葉で評価だけ行う。</item>
+    /// <item>ノードと辺は固定長のプール（<see cref="SearchConfig.MaxNodes"/>・<see cref="SearchConfig.MaxEdges"/>）。尽きたら葉で評価だけ行う
+    /// （<see cref="PoolExhausted"/> で分かる）。</item>
     /// </list>
     /// <para>
     /// 対象：各局面で 1 人だけが行動するゲーム（ターン制。Open-Loop の乱数と Determinization は可）。
@@ -72,7 +73,7 @@ namespace GameMind
             Config = config ?? new SearchConfig();
             pc = rules.PlayerCount;
             nodeCapacity = Math.Max(16, Config.MaxNodes);
-            edgeCapacity = nodeCapacity * 8;
+            edgeCapacity = Config.MaxEdges > 0 ? Config.MaxEdges : nodeCapacity * 16;
             nodeState = new int[nodeCapacity];
             nodeVisits = new int[nodeCapacity];
             nodeValueSum = new float[nodeCapacity * pc];
@@ -94,6 +95,9 @@ namespace GameMind
         }
 
         public SearchConfig Config { get; }
+
+        /// <summary>直前の探索でノードか辺のプールが尽きたか（尽きた後の葉は展開されず評価だけになる）。</summary>
+        public bool PoolExhausted => nodeCount > nodeCapacity || edgeCount > edgeCapacity;
 
         /// <summary>探索スレッド数。</summary>
         public int ThreadCount => workers.Length;

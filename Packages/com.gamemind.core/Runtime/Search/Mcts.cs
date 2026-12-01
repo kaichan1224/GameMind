@@ -606,21 +606,8 @@ namespace GameMind
                 sortPriors[i] = edgePrior[start + i];
                 sortLegal[i] = edgeLegalIdx[start + i];
             }
-            // 同じ事前確率の手は元の順を保つ（挿入ソート：安定。n が大きい場合も展開 1 回につき 1 度だけ）
-            for (int i = 1; i < count; i++)
-            {
-                float key = sortKeys[i];
-                int idx = sortIndex[i];
-                int j = i - 1;
-                while (j >= 0 && sortKeys[j] > key)
-                {
-                    sortKeys[j + 1] = sortKeys[j];
-                    sortIndex[j + 1] = sortIndex[j];
-                    j--;
-                }
-                sortKeys[j + 1] = key;
-                sortIndex[j + 1] = idx;
-            }
+            // 事前確率の降順（キーは −prior）。Array.Sort（イントロソート、O(n log n)、割り当てなし）。同点の順序は決定的。
+            Array.Sort(sortKeys, sortIndex, 0, count);
             for (int i = 0; i < count; i++)
             {
                 int src = sortIndex[i];

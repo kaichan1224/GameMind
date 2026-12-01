@@ -191,6 +191,12 @@ namespace GameMind
         /// <summary>ツリー並列探索で確保するノード数の上限（固定長プール）。尽きたら葉で評価だけ行う。</summary>
         public int MaxNodes { get; set; } = 1 << 20;
 
+        /// <summary>
+        /// ツリー並列探索で確保する辺（合法手）の数の上限。0 以下なら <see cref="MaxNodes"/> × 16。
+        /// 1 局面の合法手が多いゲーム（五目並べは約 220）では「ノード数 × 平均合法手数」を目安に大きくする。尽きたら葉で評価だけ行う。
+        /// </summary>
+        public int MaxEdges { get; set; }
+
         /// <summary>1 回のシミュレーションで木を下りる最大深さ。超えたら評価器で評価する。</summary>
         public int MaxDepth { get; set; } = 512;
 

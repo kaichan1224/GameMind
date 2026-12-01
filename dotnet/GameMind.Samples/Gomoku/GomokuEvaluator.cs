@@ -70,11 +70,12 @@ namespace GameMind.Samples.Gomoku
             var legal = ctx.LegalActions(0);
             Span<float> pri = ctx.Priors(0);
             float sharp = Sharpness;
+            bool fast = sharp == 1.5f;
             for (int i = 0; i < legal.Count; i++)
             {
                 int c = legal[i];
-                float score = attack[c] + defense[c];
-                pri[i] = (float)Math.Pow(score + 0.01f, sharp);
+                float score = attack[c] + defense[c] + 0.01f;
+                pri[i] = fast ? score * MathF.Sqrt(score) : MathF.Pow(score, sharp);
             }
             ctx.PriorsWritten = true;
         }

@@ -234,36 +234,50 @@ namespace GameMind.Samples.Gomoku
         // ------------------------------------------------------------------
 
         /// <summary>
-        /// color（0 = 黒、1 = 白）の五の点を最大 max 個 dest に書き、個数を返す（重複なし）。
+        /// color（0 = 黒、1 = 白）の五の点を dest に書き、個数を返す（重複なし。dest が埋まったらそこで止める）。
         /// 長さ 5 の窓のうち、自分の石が 4 つ・空きが 1 つの窓の空き点が五の点。
         /// </summary>
         public static int FivePoints(GomokuState s, int color, Span<int> dest)
         {
+            Span<int> none = stackalloc int[0];
+            return FivePoints(s, color, dest, none, out _);
+        }
+
+        /// <summary>
+        /// 1 回の走査で両方の色の五の点を数える（Solver のヒントで盤面を 1 度だけ読む）。
+        /// mine は color の五の点、theirs は相手の五の点（それぞれ埋まったら記録をやめる）。
+        /// </summary>
+        public static int FivePoints(GomokuState s, int color, Span<int> mine, Span<int> theirs, out int theirCount)
+        {
             byte own = (byte)(color + 1);
+            byte opp = (byte)(2 - color);
             byte[] board = s.Board;
             short[] w = Windows;
             int found = 0;
+            theirCount = 0;
             for (int i = 0; i < w.Length; i += 5)
             {
-                int ownCount = 0, empty = -1, emptyCount = 0;
+                int ownCount = 0, oppCount = 0, empty = -1;
                 for (int k = 0; k < 5; k++)
                 {
                     byte v = board[w[i + k]];
                     if (v == own) ownCount++;
-                    else if (v == 0) { emptyCount++; empty = w[i + k]; }
+                    else if (v == opp) oppCount++;
+                    else empty = w[i + k];
                 }
-                if (ownCount != 4 || emptyCount != 1) continue;
-                bool dup = false;
-                for (int j = 0; j < found; j++)
-                {
-                    if (dest[j] == empty) { dup = true; break; }
-                }
-                if (dup) continue;
-                if (found < dest.Length) dest[found] = empty;
-                found++;
-                if (found >= dest.Length) return found;
+                if (ownCount == 4 && oppCount == 0 && found < mine.Length) AddUnique(mine, ref found, empty);
+                else if (oppCount == 4 && ownCount == 0 && theirCount < theirs.Length) AddUnique(theirs, ref theirCount, empty);
             }
             return found;
+        }
+
+        private static void AddUnique(Span<int> dest, ref int count, int cell)
+        {
+            for (int j = 0; j < count; j++)
+            {
+                if (dest[j] == cell) return;
+            }
+            dest[count++] = cell;
         }
 
         /// <summary>
@@ -272,15 +286,17 @@ namespace GameMind.Samples.Gomoku
         public bool TryGetProvenReturns(GomokuState s, Span<float> returns)
         {
             if (s.Winner >= 0) return false;
-            Span<int> pts = stackalloc int[2];
+            Span<int> mine = stackalloc int[1];
+            Span<int> theirs = stackalloc int[2];
             int mover = s.Turn;
-            if (FivePoints(s, mover, pts) > 0)
+            int own = FivePoints(s, mover, mine, theirs, out int their);
+            if (own > 0)
             {
                 returns[mover] = 1f;
                 returns[1 - mover] = -1f;
                 return true;
             }
-            if (FivePoints(s, 1 - mover, pts) >= 2)
+            if (their >= 2)
             {
                 returns[mover] = -1f;
                 returns[1 - mover] = 1f;
@@ -294,15 +310,17 @@ namespace GameMind.Samples.Gomoku
         /// </summary>
         public bool TryGetForcedActions(GomokuState s, int player, ActionBuffer<int> result)
         {
-            Span<int> pts = stackalloc int[2];
-            if (FivePoints(s, player, pts) > 0)
+            Span<int> mine = stackalloc int[1];
+            Span<int> theirs = stackalloc int[2];
+            int own = FivePoints(s, player, mine, theirs, out int their);
+            if (own > 0)
             {
-                result.Add(pts[0]);
+                result.Add(mine[0]);
                 return true;
             }
-            if (FivePoints(s, 1 - player, pts) == 1)
+            if (their == 1)
             {
-                result.Add(pts[0]);
+                result.Add(theirs[0]);
                 return true;
             }
             return false;

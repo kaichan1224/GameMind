@@ -159,8 +159,8 @@ namespace GameMind.Tests.Search
         {
             Budget = budget,
             StableLegalActions = true,
-            ProgressiveWidening = true,
-            MaxNodes = 1 << 18,
+            MaxNodes = 1 << 15,
+            MaxEdges = 1 << 23, // 約 220 手 × 3 万ノード。プールが尽きると展開が止まり速度を正しく測れない
         };
 
         [Fact]
@@ -170,7 +170,7 @@ namespace GameMind.Tests.Search
             int threads = Math.Min(4, cores);
             var rules = new GomokuRules();
             var root = Opening();
-            var budget = SearchBudget.Milliseconds(400);
+            var budget = SearchBudget.Simulations(20000);
             var single = new TreeParallelMcts<GomokuState, int, GomokuRules, GomokuEvaluator>(rules, new[] { new GomokuEvaluator() }, GomokuConfig(budget));
             var multi = new TreeParallelMcts<GomokuState, int, GomokuRules, GomokuEvaluator>(rules,
                 Enumerable.Range(0, threads).Select(_ => new GomokuEvaluator()).ToArray(), GomokuConfig(budget));
@@ -178,8 +178,10 @@ namespace GameMind.Tests.Search
             multi.Search(root, root.Turn, 1);
             var r1 = single.Search(root, root.Turn, 2);
             var rn = multi.Search(root, root.Turn, 2);
-            double speedup = (double)rn.Simulations / r1.Simulations;
-            output.WriteLine($"cores={cores} threads={threads}: 1 thread {r1.Simulations} sims, {threads} threads {rn.Simulations} sims, speedup {speedup:F2}x");
+            Assert.False(single.PoolExhausted);
+            Assert.False(multi.PoolExhausted);
+            double speedup = r1.ElapsedMilliseconds / rn.ElapsedMilliseconds;
+            output.WriteLine($"cores={cores} threads={threads}: 1 thread {r1.ElapsedMilliseconds:F0} ms, {threads} threads {rn.ElapsedMilliseconds:F0} ms for 20000 sims, speedup {speedup:F2}x");
             if (threads >= 4) Assert.True(speedup >= 2.0, $"speedup {speedup:F2}x with {threads} threads");
             else if (threads >= 2) Assert.True(speedup >= 1.3, $"speedup {speedup:F2}x with {threads} threads");
         }
@@ -208,10 +210,11 @@ namespace GameMind.Tests.Search
             var rules = new TicTacToeRules();
             var tree = new TreeParallelMcts<TicTacToeState, int, TicTacToeRules, RolloutEvaluator<TicTacToeState, int>>(rules,
                 Enumerable.Range(0, 4).Select(_ => new RolloutEvaluator<TicTacToeState, int>(rules)).ToArray(),
-                new SearchConfig { Budget = SearchBudget.Simulations(5000), MaxNodes = 50 });
+                new SearchConfig { Budget = SearchBudget.Simulations(5000), MaxNodes = 16, MaxEdges = 24 });
             var r = tree.Search(TicTacToeState.Parse("XX.OO...."), 0, 1);
             Assert.Equal(5000, r.Simulations);
             Assert.Equal(2, r.BestAction);
+            Assert.True(tree.PoolExhausted);
         }
 
         [Fact]
