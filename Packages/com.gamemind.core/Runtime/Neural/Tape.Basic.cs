@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using System.Numerics;
 
 namespace GameMind.Neural
@@ -163,6 +164,7 @@ namespace GameMind.Neural
         private const float GeluA = 0.044715f;
 
         /// <summary>GELU（tanh 近似。tanh は <see cref="FastMath.Tanh(float)"/> で計算し、SIMD で並列化する）。</summary>
+        [MethodImpl(Gemm.Hot)]
         public Tensor Gelu(Tensor x)
         {
             var y = NewLike(x);
@@ -237,6 +239,7 @@ namespace GameMind.Neural
         }
 
         /// <summary>SwiGLU のゲート：silu(gate) ⊙ up（同じ形）。シグモイドは <see cref="FastMath.Sigmoid"/>。</summary>
+        [MethodImpl(Gemm.Hot)]
         public Tensor SiluMul(Tensor gate, Tensor up)
         {
             CheckSameLength(gate, up, "SiluMul");

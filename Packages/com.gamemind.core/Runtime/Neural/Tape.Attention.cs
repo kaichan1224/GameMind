@@ -1,16 +1,39 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace GameMind.Neural
 {
     public sealed partial class Tape
     {
-        private float[] attnScratch;
+        private float[] attnQ, attnK, attnV, attnO, attnT, attnD;
+
+        private static float[] Ensure(ref float[] buffer, int size)
+        {
+            if (buffer == null || buffer.Length < size) buffer = new float[Math.Max(size, 64)];
+            return buffer;
+        }
+
+        /// <summary>x[N, T, D] のサンプル b・ヘッド h の [T, dh] を dst に詰める。</summary>
+        private static void GatherHead(float[] x, int b, int h, int t, int d, int dh, float[] dst)
+        {
+            int baseT = b * t * d + h * dh;
+            for (int i = 0; i < t; i++) Array.Copy(x, baseT + i * d, dst, i * dh, dh);
+        }
+
+        /// <summary>src[T, dh] をサンプル b・ヘッド h の位置に足す。</summary>
+        private static void ScatterAddHead(float[] src, int b, int h, int t, int d, int dh, float[] x)
+        {
+            int baseT = b * t * d + h * dh;
+            for (int i = 0; i < t; i++) AddInto(x, baseT + i * d, src, i * dh, dh);
+        }
 
         /// <summary>
         /// マルチヘッドのスケール付き内積注意。q・k・v は [N, T, D]（D = heads × headDim、射影済み）。
         /// validLengths[n] はサンプル n の有効なトークン数で、それ以降のキーはマスクされる（null なら全トークン有効）。
         /// 出力は [N, T, D]（ヘッドを連結したもの。出力射影は呼び出し側で行う）。
+        /// サンプル・ヘッドごとに Q・K・V を連続領域に集め、QKᵀ と PV を SIMD の行列積で計算する。
         /// </summary>
+        [MethodImpl(Gemm.Hot)]
         public Tensor Attention(Tensor q, Tensor k, Tensor v, int heads, int[] validLengths)
         {
             if (q.Rank != 3) throw new ArgumentException("Attention: q must be [N, T, D], got " + q.ShapeString());
@@ -22,48 +45,47 @@ namespace GameMind.Neural
             float scale = 1f / MathF.Sqrt(dh);
             var probs = New(n, heads, t, t);
             var o = New(n, t, d);
-            float[] qd = q.Data, kd = k.Data, vd = v.Data, pd = probs.Data, od = o.Data;
-            Array.Clear(od, 0, o.Length);
+            float[] qh = Ensure(ref attnQ, t * dh), kt = Ensure(ref attnK, t * dh), vh = Ensure(ref attnV, t * dh), oh = Ensure(ref attnO, t * dh);
+            float[] kh = Ensure(ref attnT, t * dh);
+            float[] pd = probs.Data, od = o.Data;
             for (int b = 0; b < n; b++)
             {
                 int len = validLengths == null ? t : validLengths[b];
                 if (len < 1 || len > t) throw new ArgumentOutOfRangeException(nameof(validLengths), "valid length " + len + " out of [1, " + t + "]");
-                int baseT = b * t * d;
                 for (int h = 0; h < heads; h++)
                 {
-                    int hOff = h * dh;
+                    GatherHead(q.Data, b, h, t, d, dh, qh);
+                    GatherHead(k.Data, b, h, t, d, dh, kh);
+                    GatherHead(v.Data, b, h, t, d, dh, vh);
+                    Gemm.Transpose(kh, 0, t, dh, kt, 0);
+                    int pOff = (b * heads + h) * t * t;
+                    // S = Q Kᵀ（[T, T]）
+                    Gemm.MatMul(qh, 0, kt, 0, pd, pOff, t, dh, t, false);
                     for (int i = 0; i < t; i++)
                     {
-                        int pRow = ((b * heads + h) * t + i) * t;
-                        int qi = baseT + i * d + hOff;
+                        int row = pOff + i * t;
                         float max = float.NegativeInfinity;
                         for (int j = 0; j < len; j++)
                         {
-                            int kj = baseT + j * d + hOff;
-                            float s = 0f;
-                            for (int e = 0; e < dh; e++) s += qd[qi + e] * kd[kj + e];
-                            s *= scale;
-                            pd[pRow + j] = s;
-                            if (s > max) max = s;
+                            float sv = pd[row + j] * scale;
+                            pd[row + j] = sv;
+                            if (sv > max) max = sv;
                         }
                         float sum = 0f;
                         for (int j = 0; j < len; j++)
                         {
-                            float ex = MathF.Exp(pd[pRow + j] - max);
-                            pd[pRow + j] = ex;
+                            float ex = MathF.Exp(pd[row + j] - max);
+                            pd[row + j] = ex;
                             sum += ex;
                         }
                         float inv = 1f / sum;
-                        for (int j = 0; j < len; j++) pd[pRow + j] *= inv;
-                        for (int j = len; j < t; j++) pd[pRow + j] = 0f;
-                        int oi = baseT + i * d + hOff;
-                        for (int j = 0; j < len; j++)
-                        {
-                            float p = pd[pRow + j];
-                            int vj = baseT + j * d + hOff;
-                            for (int e = 0; e < dh; e++) od[oi + e] += p * vd[vj + e];
-                        }
+                        for (int j = 0; j < len; j++) pd[row + j] *= inv;
+                        for (int j = len; j < t; j++) pd[row + j] = 0f;
                     }
+                    // O = P V（P の行の幅は T。マスクした列の P は 0 なので全列で掛けてよい）
+                    Gemm.MatMul(pd, pOff, vh, 0, oh, 0, t, t, dh, false);
+                    int baseT = b * t * d + h * dh;
+                    for (int i = 0; i < t; i++) Array.Copy(oh, i * dh, od, baseT + i * d, dh);
                 }
             }
             Record(OpKind.Attention, o, q, k, v, s0: probs, i0: heads, ints: validLengths);
@@ -77,43 +99,49 @@ namespace GameMind.Neural
             int[] validLengths = r.Ints;
             int n = q.Dim(0), t = q.Dim(1), d = q.Dim(2), dh = d / heads;
             float scale = 1f / MathF.Sqrt(dh);
-            float[] qd = q.Data, kd = k.Data, vd = v.Data, pd = probs.Data, dO = o.Grad;
             bool gq = HasGrad(q), gk = HasGrad(k), gv = HasGrad(v);
-            if (attnScratch == null || attnScratch.Length < t) attnScratch = new float[Math.Max(t, 16)];
-            float[] dp = attnScratch;
+            float[] qh = Ensure(ref attnQ, t * dh), kh = Ensure(ref attnK, t * dh), vh = Ensure(ref attnV, t * dh), doh = Ensure(ref attnO, t * dh);
+            float[] tmp = Ensure(ref attnT, t * dh), dp = Ensure(ref attnD, t * t);
+            float[] pd = probs.Data;
             for (int b = 0; b < n; b++)
             {
                 int len = validLengths == null ? t : validLengths[b];
-                int baseT = b * t * d;
                 for (int h = 0; h < heads; h++)
                 {
-                    int hOff = h * dh;
+                    int pOff = (b * heads + h) * t * t;
+                    GatherHead(o.Grad, b, h, t, d, dh, doh);
+                    if (gv)
+                    {
+                        // dV = Pᵀ dO（マスクしたキーの行は P が 0 なので 0 になる）
+                        Gemm.MatMulTransA(pd, pOff, doh, 0, tmp, 0, t, t, dh, false);
+                        ScatterAddHead(tmp, b, h, t, d, dh, v.Grad);
+                    }
+                    if (!gq && !gk) continue;
+                    GatherHead(v.Data, b, h, t, d, dh, vh);
+                    // dP = dO Vᵀ
+                    Gemm.MatMulTransB(doh, 0, vh, 0, dp, 0, t, dh, len, false);
+                    // dS = P ⊙ (dP − Σ P·dP) × scale（[T, len] に詰めて置く）
                     for (int i = 0; i < t; i++)
                     {
-                        int pRow = ((b * heads + h) * t + i) * t;
-                        int oi = baseT + i * d + hOff;
+                        int row = pOff + i * t, drow = i * len;
                         float dot = 0f;
-                        for (int j = 0; j < len; j++)
-                        {
-                            int vj = baseT + j * d + hOff;
-                            float s = 0f;
-                            for (int e = 0; e < dh; e++) s += dO[oi + e] * vd[vj + e];
-                            dp[j] = s;
-                            dot += s * pd[pRow + j];
-                            if (gv)
-                            {
-                                float p = pd[pRow + j];
-                                for (int e = 0; e < dh; e++) v.Grad[vj + e] += p * dO[oi + e];
-                            }
-                        }
-                        for (int j = 0; j < len; j++)
-                        {
-                            float ds = pd[pRow + j] * (dp[j] - dot) * scale;
-                            if (ds == 0f) continue;
-                            int kj = baseT + j * d + hOff;
-                            if (gq) for (int e = 0; e < dh; e++) q.Grad[oi + e] += ds * kd[kj + e];
-                            if (gk) for (int e = 0; e < dh; e++) k.Grad[kj + e] += ds * qd[oi + e];
-                        }
+                        for (int j = 0; j < len; j++) dot += pd[row + j] * dp[drow + j];
+                        for (int j = 0; j < len; j++) dp[drow + j] = pd[row + j] * (dp[drow + j] - dot) * scale;
+                    }
+                    if (gq)
+                    {
+                        // dQ = dS K
+                        GatherHead(k.Data, b, h, t, d, dh, kh);
+                        Gemm.MatMul(dp, 0, kh, 0, tmp, 0, t, len, dh, false);
+                        ScatterAddHead(tmp, b, h, t, d, dh, q.Grad);
+                    }
+                    if (gk)
+                    {
+                        // dK = dSᵀ Q（有効な len 行）
+                        GatherHead(q.Data, b, h, t, d, dh, qh);
+                        Gemm.MatMulTransA(dp, 0, qh, 0, tmp, 0, len, t, dh, false);
+                        Array.Clear(tmp, len * dh, (t - len) * dh);
+                        ScatterAddHead(tmp, b, h, t, d, dh, k.Grad);
                     }
                 }
             }

@@ -37,7 +37,7 @@ namespace GameMind.Neural
         }
 
         /// <summary>この積和回数（M×K×N）以上の行列積を並列化する。</summary>
-        public static long ParallelThreshold { get; set; } = 1L << 21;
+        public static long ParallelThreshold { get; set; } = 1L << 20;
 
         /// <summary>この環境で SIMD が使えるか。</summary>
         public static bool IsSimdAvailable => Vector.IsHardwareAccelerated;

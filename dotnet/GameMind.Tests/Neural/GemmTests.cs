@@ -107,7 +107,7 @@ namespace GameMind.Tests.Neural
         public void ParallelPathMatchesReference()
         {
             var rng = new Xoshiro256(5);
-            // 既定の閾値（2M 積和）を超える大きさ：行で分ける場合と列で分ける場合
+            // 既定の閾値（1M 積和）を超える大きさ：行で分ける場合と列で分ける場合
             foreach (var (m, k, n) in new[] { (256, 96, 160), (2, 1200, 1100) })
             {
                 Assert.True((long)m * k * n >= Gemm.ParallelThreshold);

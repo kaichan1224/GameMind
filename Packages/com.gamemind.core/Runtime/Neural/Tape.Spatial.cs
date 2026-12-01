@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 
 namespace GameMind.Neural
 {
@@ -15,6 +16,7 @@ namespace GameMind.Neural
         // ================= 正規化 =================
 
         /// <summary>LayerNorm：最後の次元で平均 0・分散 1 に正規化し、gamma 倍して beta を足す。</summary>
+        [MethodImpl(Gemm.Hot)]
         public Tensor LayerNorm(Tensor x, Tensor gamma, Tensor beta, float epsilon = 1e-5f)
         {
             int cols = x.Cols, rows = x.Rows;
@@ -75,6 +77,7 @@ namespace GameMind.Neural
         }
 
         /// <summary>RMSNorm：最後の次元の二乗平均平方根で割り、gamma 倍する。</summary>
+        [MethodImpl(Gemm.Hot)]
         public Tensor RmsNorm(Tensor x, Tensor gamma, float epsilon = 1e-6f)
         {
             int cols = x.Cols, rows = x.Rows;
@@ -147,6 +150,7 @@ namespace GameMind.Neural
             return y;
         }
 
+        [MethodImpl(Gemm.Hot)]
         private static void Im2Col(float[] x, int n, int h, int w, int c, int k, float[] col)
         {
             int p = k / 2, kc = k * k * c;
@@ -214,6 +218,7 @@ namespace GameMind.Neural
         /// <summary>
         /// 位置方向のプーリング：x[N, ..., C] → [N, 2C]（前半が平均、後半が最大）。KataGo の Global Pooling に使う。
         /// </summary>
+        [MethodImpl(Gemm.Hot)]
         public Tensor GlobalPool(Tensor x)
         {
             int n = x.Dim(0), c = x.Cols;
@@ -272,6 +277,7 @@ namespace GameMind.Neural
         }
 
         /// <summary>x[N, ..., C] の各位置に、サンプルごとのバイアス b[N, C] を足す（Global Pooling Bias）。</summary>
+        [MethodImpl(Gemm.Hot)]
         public Tensor AddPerSample(Tensor x, Tensor bias)
         {
             int n = x.Dim(0), c = x.Cols;
