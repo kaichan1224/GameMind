@@ -190,16 +190,27 @@ namespace GameMind.Tests.Neural
             var queue = new BatchingEvaluator<TicTacToeState, int>(inner, 4, maxWaitMilliseconds: 50);
             var states = TrainingTests.RandomPositions(40, 3).ToArray();
             var results = new float[states.Length];
-            System.Threading.Tasks.Parallel.For(0, 4, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 }, w =>
+            // Parallel.For はコアが少ないと同時に走らないことがあるので、4 本のスレッドを明示的に立てて足並みをそろえる
+            const int workers = 4;
+            var barrier = new System.Threading.Barrier(workers);
+            var threads = new System.Threading.Thread[workers];
+            for (int t = 0; t < workers; t++)
             {
-                var rng = new Xoshiro256((ulong)w);
-                for (int i = w; i < states.Length; i += 4)
+                int w = t;
+                threads[t] = new System.Threading.Thread(() =>
                 {
-                    var ctx = Prepare(rules, states[i]);
-                    queue.Evaluate(states[i], ctx, rng);
-                    results[i] = ctx.Values[0];
-                }
-            });
+                    var rng = new Xoshiro256((ulong)w);
+                    for (int i = w; i < states.Length; i += workers)
+                    {
+                        var ctx = Prepare(rules, states[i]);
+                        barrier.SignalAndWait();
+                        queue.Evaluate(states[i], ctx, rng);
+                        results[i] = ctx.Values[0];
+                    }
+                });
+                threads[t].Start();
+            }
+            foreach (var th in threads) th.Join();
             for (int i = 0; i < states.Length; i++)
             {
                 var ctx = Prepare(rules, states[i]);

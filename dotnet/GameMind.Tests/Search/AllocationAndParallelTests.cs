@@ -88,6 +88,7 @@ namespace GameMind.Tests.Search
         public MatrixGameState Determinize(MatrixGameState s, int observer, IRng rng) => Clone(s);
     }
 
+    [Collection(TimingCollection.Name)]
     public class AllocationAndParallelTests
     {
         private readonly ITestOutputHelper output;

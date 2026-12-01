@@ -13,6 +13,7 @@ namespace GameMind.Tests.Neural
     /// アサーションは CI の遅いマシンでも落ちないよう緩い上限にしている。
     /// </summary>
     [Trait("Category", "Perf")]
+    [Collection(TimingCollection.Name)]
     public class PerfTests
     {
         private readonly ITestOutputHelper output;
