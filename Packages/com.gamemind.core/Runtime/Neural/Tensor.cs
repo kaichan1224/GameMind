@@ -144,8 +144,10 @@ namespace GameMind.Neural
         /// <param name="kind">種類。</param>
         /// <param name="rows">行数（Weight では入力側の次元＝fan-in）。</param>
         /// <param name="cols">列数（Weight では出力側の次元）。1 次元なら rows = 1。</param>
-        public Parameter(string name, ParameterKind kind, int rows, int cols)
+        /// <param name="isBoundary">入力の埋め込み層や出力ヘッドの重みなら true（Muon の対象外にする）。</param>
+        public Parameter(string name, ParameterKind kind, int rows, int cols, bool isBoundary = false)
         {
+            IsBoundary = isBoundary;
             if (rows < 1 || cols < 1) throw new ArgumentOutOfRangeException(nameof(rows));
             Name = name ?? throw new ArgumentNullException(nameof(name));
             Kind = kind;
@@ -172,6 +174,9 @@ namespace GameMind.Neural
 
         /// <summary>要素数。</summary>
         public int Length => Value.Length;
+
+        /// <summary>入力の埋め込み層・出力ヘッドの重みか（Muon は既定でこれらを AdamW で更新する）。</summary>
+        public bool IsBoundary { get; }
 
         /// <summary>重み減衰をかけるか（Weight だけ）。</summary>
         public bool UsesWeightDecay => Kind == ParameterKind.Weight;
