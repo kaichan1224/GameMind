@@ -74,7 +74,8 @@ namespace GameMind
         public int InfoSetCount => infoSets;
 
         /// <summary>
-        /// iterations 回学習する。各反復で deal(rng) が新しい対局の初期局面を作る（カードを配るなどのチャンス）。
+        /// iterations 回学習する。各反復で deal(rng) が新しい対局の初期局面を作り（カードを配るなどのチャンス）、
+        /// その複製で全プレイヤーを 1 回ずつ走査する。
         /// </summary>
         public void Train(Func<IRng, TState> deal, int iterations, ulong seed)
         {
@@ -82,9 +83,11 @@ namespace GameMind
             rng.Reseed(seed ^ (ulong)Iterations * 0x9E3779B97F4A7C15UL);
             for (int it = 0; it < iterations; it++)
             {
+                // 1 回の配札（チャンス）を全プレイヤーの走査で共有する（配札のコストを減らし、分散も下げる）
+                TState dealt = deal(rng);
                 for (int p = 0; p < pc; p++)
                 {
-                    TState s = deal(rng);
+                    TState s = p == pc - 1 ? dealt : rules.Clone(dealt);
                     Traverse(s, p, 0);
                 }
                 Iterations++;
