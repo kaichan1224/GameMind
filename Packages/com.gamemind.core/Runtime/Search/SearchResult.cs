@@ -6,11 +6,18 @@ namespace GameMind
     public readonly struct ActionStats<TAction>
     {
         public ActionStats(TAction action, int visits, float meanValue, float prior)
+            : this(action, visits, meanValue, prior, 0f, ProofStatus.Unknown)
+        {
+        }
+
+        public ActionStats(TAction action, int visits, float meanValue, float prior, float improvedPolicy, ProofStatus proof)
         {
             Action = action;
             Visits = visits;
             MeanValue = meanValue;
             Prior = prior;
+            ImprovedPolicy = improvedPolicy;
+            Proof = proof;
         }
 
         public TAction Action { get; }
@@ -24,10 +31,35 @@ namespace GameMind
         /// <summary>評価器が与えた事前確率（正規化済み）。</summary>
         public float Prior { get; }
 
+        /// <summary>
+        /// 探索による改善方策（合計 1）。Gumbel 有効時は softmax(logits + σ(completed Q))、
+        /// 同時手番の Regret Matching では平均方策、それ以外は訪問回数の分布。学習の方策教師に使う。
+        /// </summary>
+        public float ImprovedPolicy { get; }
+
+        /// <summary>MCTS-Solver による、この手を選んだプレイヤーから見た証明済みの結果。</summary>
+        public ProofStatus Proof { get; }
+
         /// <summary>価値を勝率 [0, 1] に換算した値。</summary>
         public float WinRate => (MeanValue + 1f) * 0.5f;
 
-        public override string ToString() => $"{Action}: visits={Visits}, value={MeanValue:F3}, prior={Prior:F3}";
+        public override string ToString() => $"{Action}: visits={Visits}, value={MeanValue:F3}, prior={Prior:F3}, policy={ImprovedPolicy:F3}" + (Proof != ProofStatus.Unknown ? $", {Proof}" : "");
+    }
+
+    /// <summary>MCTS-Solver による証明の状態（その手を選んだプレイヤーから見た結果）。</summary>
+    public enum ProofStatus
+    {
+        /// <summary>未証明。</summary>
+        Unknown,
+
+        /// <summary>勝ちが確定。</summary>
+        Win,
+
+        /// <summary>勝ちでも負けでもない値で確定（引き分けなど）。</summary>
+        Draw,
+
+        /// <summary>負けが確定。</summary>
+        Loss,
     }
 
     /// <summary>あるプレイヤーのルートでの方策（同時手番では相手の予測方策にもなる）。</summary>
@@ -110,6 +142,26 @@ namespace GameMind
 
         /// <summary>作られたノード数。</summary>
         public int NodeCount { get; internal set; }
+
+        /// <summary>ルート局面の結果が MCTS-Solver で証明されたか。</summary>
+        public bool IsProven { get; internal set; }
+
+        /// <summary>証明済みのときの各席の報酬（未証明なら null）。</summary>
+        public float[] ProvenValues { get; internal set; }
+
+        /// <summary>Gumbel のルート選択を使ったか。</summary>
+        public bool UsedGumbel { get; internal set; }
+
+        /// <summary>木の再利用で引き継いだ、探索開始時のルートの訪問回数。</summary>
+        public int ReusedVisits { get; internal set; }
+
+        /// <summary>視点プレイヤーの改善方策（<see cref="Actions"/> と同じ順）。</summary>
+        public float[] ImprovedPolicy()
+        {
+            var d = new float[Actions.Count];
+            for (int i = 0; i < d.Length; i++) d[i] = Actions[i].ImprovedPolicy;
+            return d;
+        }
 
         /// <summary>視点プレイヤーから見たルートの推定勝率 [0, 1]。</summary>
         public float RootWinRate => RootValues == null ? 0.5f : (RootValues[Player] + 1f) * 0.5f;
