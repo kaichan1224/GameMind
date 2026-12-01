@@ -11,6 +11,7 @@
     <Description>Pure C# game AI framework: MCTS (Gumbel, ISMCTS, MCCFR), self-play reinforcement learning, neural networks and explainable AI. Zero dependencies; runs in Unity (Mono / IL2CPP / WebGL), Godot and .NET.</Description>
     <Authors>GameMind contributors</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageIcon>icon.png</PackageIcon>
     <PackageTags>game-ai;mcts;alphazero;reinforcement-learning;neural-network;xai;unity</PackageTags>
     <PackageProjectUrl>https://github.com/kaichan1224/GameMind</PackageProjectUrl>
     <RepositoryUrl>https://github.com/kaichan1224/GameMind</RepositoryUrl>
@@ -23,6 +24,9 @@
     <Compile Include="../../Packages/com.gamemind.core/Runtime/**/*.cs" Exclude="../../Packages/com.gamemind.core/Runtime/Unity/**" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="README.nuget.md" Pack="true" PackagePath="/README.md" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../docs/assets/icon-128.png" Pack="true" PackagePath="/icon.png" Visible="false" />
   </ItemGroup>
 </Project>

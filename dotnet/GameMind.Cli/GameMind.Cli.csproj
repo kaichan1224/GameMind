@@ -14,6 +14,8 @@
     <Authors>GameMind contributors</Authors>
     <PackageProjectUrl>https://github.com/kaichan1224/GameMind</PackageProjectUrl>
     <RepositoryUrl>https://github.com/kaichan1224/GameMind</RepositoryUrl>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageTags>game-ai;mcts;alphazero;cli</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <ServerGarbageCollection>false</ServerGarbageCollection>
@@ -25,5 +27,9 @@
   <ItemGroup>
     <ProjectReference Include="../GameMind/GameMind.csproj" />
     <ProjectReference Include="../GameMind.Samples/GameMind.Samples.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../GameMind/README.nuget.md" Pack="true" PackagePath="/README.md" Visible="false" />
+    <None Include="../../docs/assets/icon-128.png" Pack="true" PackagePath="/icon.png" Visible="false" />
   </ItemGroup>
 </Project>
