@@ -5,31 +5,39 @@ using System.Diagnostics;
 namespace GameMind
 {
     /// <summary>
-    /// 汎用 MCTS（PUCT・FPU・min-max 正規化・Open-Loop・Decoupled 同時手番・Determinization）。
+    /// 汎用 MCTS。PUCT・FPU・min-max 正規化・Open-Loop・Determinization（ISMCTS）に加え、
+    /// Gumbel ルート選択・LCB・MCTS-Solver・Monte-Carlo Graph Search・Progressive Widening・明示チャンスノード・
+    /// 同時手番の Regret Matching・信念モデル・木の再利用・フレーム分割を設定で切り替えられる。
     /// <para>
     /// 性能のための設計:
     /// <list type="bullet">
     /// <item>ルールと評価器はジェネリック型引数で受け取る。struct で実装すると JIT / IL2CPP が型ごとに特殊化し、
     /// インターフェース呼び出しが直接呼び出しになる。</item>
     /// <item>ノード・辺は配列上の構造体（SoA）として整数インデックスで参照する。GC 対象を作らない。</item>
-    /// <item>バッファはすべて使い回す。定常状態の割り当ては、利用者の Clone / Determinize によるものだけ。</item>
+    /// <item>バッファはすべて使い回す。定常状態の割り当ては、利用者の Clone / Determinize によるものだけ（テストで検証）。</item>
     /// </list>
     /// </para>
     /// <para>
     /// 木は「行動の列」だけで分岐する（Open-Loop）。乱数の結果は毎回のシミュレーションで振り直し、
-    /// 見えない情報は <see cref="IGameRules{TState,TAction}.Determinize"/> で毎回サンプリングし直す。
+    /// 見えない情報は <see cref="IGameRules{TState,TAction}.Determinize"/>（または <see cref="BeliefModel"/>）で毎回サンプリングし直す。
     /// そのため局面ごとに合法手が変わりうるので、辺ごとに「その手が選べた回数（availability）」を数え、
     /// PUCT の親訪問数の代わりに使う（ISMCTS）。完全情報ゲームでは通常の PUCT と一致する。
     /// </para>
-    /// このクラスはスレッドセーフではない。スレッドごとに作る。
+    /// このクラスはスレッドセーフではない。スレッドごとに作る（並列探索は <see cref="TreeParallelMcts{TState,TAction,TRules,TEval}"/> と
+    /// <see cref="RootParallelMcts{TState,TAction,TRules,TEval}"/>）。
     /// </summary>
     public sealed class Mcts<TState, TAction, TRules, TEval>
         where TRules : IGameRules<TState, TAction>
         where TEval : IEvaluator<TState, TAction>
     {
+        private const ulong ChanceSalt = 0xC6A4A7935BD1E995UL;
+
         private readonly TRules rules;
         private readonly TEval evaluator;
         private readonly int pc;
+        private readonly IStateHasher<TState> hasher;
+        private readonly IChanceOutcomes<TState, TAction> chance;
+        private readonly ISolverHints<TState, TAction> hints;
         private readonly EqualityComparer<TAction> eq = EqualityComparer<TAction>.Default;
         private readonly Xoshiro256 rng = new Xoshiro256(0);
         private readonly Stopwatch stopwatch = new Stopwatch();
@@ -37,22 +45,42 @@ namespace GameMind
         private readonly ActionBuffer<int> players = new ActionBuffer<int>(4);
         private readonly ActionBuffer<TAction> legal = new ActionBuffer<TAction>(64);
         private readonly ActionBuffer<int> legalEdges = new ActionBuffer<int>(64);
+        private readonly ActionBuffer<ChanceOutcome> outcomes = new ActionBuffer<ChanceOutcome>(16);
+
+        // 1 回のシミュレーションの経路
         private readonly ActionBuffer<int> pathNodes = new ActionBuffer<int>(64);
         private readonly ActionBuffer<int> pathEdges = new ActionBuffer<int>(64);
         private readonly ActionBuffer<int> pathPlayers = new ActionBuffer<int>(64);
+        private readonly ActionBuffer<float> pathRmSigma = new ActionBuffer<float>(64); // Regret Matching で選んだ手の確率（それ以外は 0）
+        private readonly ActionBuffer<int> pathRmStart = new ActionBuffer<int>(64);
+        private readonly ActionBuffer<int> rmEdgeList = new ActionBuffer<int>(64);
+        private readonly ActionBuffer<int> stepNode = new ActionBuffer<int>(64);   // Solver 用：1 人だけが行動した段
+        private readonly ActionBuffer<int> stepEdge = new ActionBuffer<int>(64);
+        private readonly ActionBuffer<int> stepPlayer = new ActionBuffer<int>(64);
+
         private readonly TAction[] joint;
         private readonly int[] jointEdges;
         private readonly float[] leafValues;
         private float[] noise = new float[64];
+        private float[] sortKeys = new float[64];
+        private int[] sortIndex = new int[64];
+        private TAction[] sortActions = new TAction[64];
+        private float[] sortPriors = new float[64];
+        private int[] sortLegal = new int[64];
 
         // --- ノード（SoA） ---
         private int nodeCount;
         private int[] nodeVisits;
-        private float[] nodeValueSum;   // [node * pc + seat]
+        private float[] nodeValueSum;      // [node * pc + seat]
+        private float[] nodeRawValue;      // 評価器が返した価値 [node * pc + seat]（Gumbel の v_mix に使う）
+        private float[] nodeProvenValue;   // 証明済みの報酬 [node * pc + seat]
         private bool[] nodeExpanded;
+        private bool[] nodeProven;
+        private bool[] nodeChance;         // 明示チャンスノード（行動後・乱数前の局面）
+        private bool[] nodeForced;         // ISolverHints で手を絞ったノード（合法手の照合を省く）
 
         // --- スロット（ノード × 席）。辺は席ごとに連続領域に並ぶ ---
-        private int[] slotEdgeStart;    // [node * pc + seat]
+        private int[] slotEdgeStart;       // [node * pc + seat]
         private int[] slotEdgeCount;
         private int[] slotEdgeCap;
 
@@ -61,14 +89,44 @@ namespace GameMind
         private TAction[] edgeAction;
         private float[] edgePrior;
         private int[] edgeVisits;
-        private float[] edgeValueSum;   // 辺を選んだプレイヤー視点の価値の和
-        private int[] edgeAvail;        // その手が合法だった回数（ISMCTS の availability）
-        private int[] edgeChild;        // 1 人だけが行動するノードの子
+        private float[] edgeValueSum;      // 辺を選んだプレイヤー視点の価値の和
+        private float[] edgeValueSq;       // 同、2 乗の和（LCB の分散）
+        private int[] edgeAvail;           // その手が合法だった回数（ISMCTS の availability）
+        private int[] edgeChild;           // 1 人だけが行動するノードの子
+        private int[] edgeLegalIdx;        // 展開時の合法手リスト上の位置（合法手の照合を O(n) にする）
+        private float[] edgeRegret;        // Regret Matching の累積後悔
+        private float[] edgeStrategySum;   // Regret Matching の平均方策の分子
 
-        // 複数人が同時に行動するノードの子。キーは (ノード, 辺の組の順序に依らないハッシュ)
+        // 複数人が同時に行動するノードの子・チャンス結果の子。キーは (ノード, 辺の組や結果のハッシュ)
         private readonly Dictionary<JointKey, int> jointChildren = new Dictionary<JointKey, int>();
 
+        // グラフ探索の置換表（局面ハッシュ → ノード）
+        private readonly Dictionary<ulong, int> transpositions = new Dictionary<ulong, int>();
+
         private float minQ, maxQ;
+
+        // --- 探索の状態 ---
+        private TState searchRoot;
+        private int root;
+        private int observer;
+        private int sims;
+        private int generation;
+        private bool searching;
+        private int reusedVisits;
+        private int advanceFrom = -1;
+        private bool advanced;
+
+        // --- Gumbel ---
+        private bool gumbelActive;
+        private bool gumbelInitialized;
+        private int gumbelRemaining;
+        private int gumbelPhases;
+        private int gumbelBudget;
+        private int gumbelTarget;
+        private int[] gumbelCand = new int[16];        // ルートのスロット先頭からの位置
+        private int[] gumbelPhaseVisits = new int[16];
+        private float[] gumbelNoise = new float[64];   // ルートの辺ごとの Gumbel 雑音（スロット先頭からの位置）
+        private float[] gumbelScratch = new float[64];
 
         public Mcts(TRules rules, TEval evaluator, SearchConfig config = null)
         {
@@ -79,6 +137,11 @@ namespace GameMind
             Config = config ?? new SearchConfig();
             pc = rules.PlayerCount;
             if (pc < 1) throw new ArgumentException("PlayerCount must be >= 1.", nameof(rules));
+            // 拡張インターフェースは構築時に 1 度だけ調べる（struct のルールなら箱詰めしたコピーを持つ。ルールはステートレスの約束）
+            object boxed = rules;
+            hasher = boxed as IStateHasher<TState>;
+            chance = boxed as IChanceOutcomes<TState, TAction>;
+            hints = boxed as ISolverHints<TState, TAction>;
             ctx = new EvaluationContext<TAction>(pc);
             joint = new TAction[pc];
             jointEdges = new int[pc];
@@ -88,9 +151,17 @@ namespace GameMind
         }
 
         /// <summary>探索設定。探索と探索の間なら変更してよい。</summary>
-        public SearchConfig Config { get; }
+        public SearchConfig Config { get; private set; }
 
-        /// <summary>直前の探索で作られたノード数。</summary>
+        /// <summary>設定を差し替える（ルート並列探索がスレッドごとの設定を写すときに使う）。</summary>
+        internal void ReplaceConfig(SearchConfig config) => Config = config ?? throw new ArgumentNullException(nameof(config));
+
+        /// <summary>
+        /// 決定化に使う信念モデル。null なら <see cref="IGameRules{TState,TAction}.Determinize"/> を使う。
+        /// </summary>
+        public IBeliefModel<TState> BeliefModel { get; set; }
+
+        /// <summary>木の中のノード数（木の再利用時は以前の探索の分も含む）。</summary>
         public int NodeCount => nodeCount;
 
         /// <summary>
@@ -101,52 +172,176 @@ namespace GameMind
         /// <param name="seed">乱数のシード。同じシードなら同じ結果になる。</param>
         public SearchResult<TAction> Search(TState root, int player, ulong seed)
         {
-            if (player < 0 || player >= pc) throw new ArgumentOutOfRangeException(nameof(player));
-            if (rules.IsTerminal(root)) throw new InvalidOperationException("Cannot search from a terminal state.");
+            Begin(root, player, seed);
+            RunSimulations(int.MaxValue);
+            searching = false;
+            return BuildResult();
+        }
 
-            rng.Reseed(seed);
-            ResetTree();
-            NewNode();
+        /// <summary>
+        /// フレーム分割探索を始める。root は複製して保持するので、呼び出し側はその後 root を変更してよい。
+        /// </summary>
+        public SearchSession<TAction> BeginSearch(TState root, int player, ulong seed)
+        {
+            Begin(rules.Clone(root), player, seed);
+            return new Session(this, generation);
+        }
 
-            var budget = Config.Budget;
-            stopwatch.Restart();
-            int sims = 0;
-            while (true)
+        /// <summary>
+        /// 木の再利用：直前の探索の後に実際に行われた行動（1 人だけが行動する局面）を伝える。
+        /// <see cref="SearchConfig.ReuseTree"/> が有効なら、次の探索はこの手の部分木から始まる。続けて何手でも呼べる。
+        /// </summary>
+        /// <returns>部分木が見つかったか（見つからなければ次の探索は木を作り直す）。</returns>
+        public bool AdvanceRoot(int player, TAction action)
+        {
+            Span<int> p = stackalloc int[1];
+            p[0] = player;
+            var a = new TAction[] { action };
+            return AdvanceRoot(p, a);
+        }
+
+        /// <summary>木の再利用：実際に行われた共同行動（players[i] が actions[i] を選んだ）を伝える。</summary>
+        public bool AdvanceRoot(ReadOnlySpan<int> players, ReadOnlySpan<TAction> actions)
+        {
+            advanced = true;
+            if (advanceFrom < 0 || players.Length != actions.Length || players.Length == 0)
             {
-                if (budget.MaxSimulations > 0 && sims >= budget.MaxSimulations) break;
-                if (budget.MaxMilliseconds > 0 && sims > 0 && (sims & 7) == 0 && stopwatch.Elapsed.TotalMilliseconds >= budget.MaxMilliseconds) break;
-                Simulate(root, player);
-                sims++;
+                advanceFrom = -1;
+                return false;
             }
-            stopwatch.Stop();
-            return BuildResult(player, sims, stopwatch.Elapsed.TotalMilliseconds);
+            int node = advanceFrom;
+            int n = players.Length;
+            for (int k = 0; k < n; k++)
+            {
+                int slot = node * pc + players[k];
+                int e = FindEdge(slotEdgeStart[slot], slotEdgeCount[slot], actions[k]);
+                if (e < 0)
+                {
+                    advanceFrom = -1;
+                    return false;
+                }
+                jointEdges[k] = e;
+            }
+            int child = LookupDecisionChild(node, n);
+            advanceFrom = child >= 0 && !nodeChance[child] ? child : -1;
+            return advanceFrom >= 0;
+        }
+
+        /// <summary>保持している木を捨てる（次の探索は必ず新しい木から始まる）。</summary>
+        public void ClearTree()
+        {
+            ResetTree();
+            advanceFrom = -1;
+            advanced = false;
         }
 
         // ------------------------------------------------------------------
-        // 1 回のシミュレーション：決定化 → 選択 → 評価・展開 → 逆伝播
+        // 探索の開始・実行
         // ------------------------------------------------------------------
 
-        private void Simulate(TState root, int observer)
+        private void Begin(TState rootState, int player, ulong seed)
         {
-            TState s = rules.Determinize(root, observer, rng);
-            int node = 0;
+            if (player < 0 || player >= pc) throw new ArgumentOutOfRangeException(nameof(player));
+            if (rules.IsTerminal(rootState)) throw new InvalidOperationException("Cannot search from a terminal state.");
+
+            generation++;
+            searching = true;
+            rng.Reseed(seed);
+            bool reuse = Config.ReuseTree && advanced && advanceFrom >= 0 && nodeCount < Config.TreeReuseNodeLimit;
+            if (reuse)
+            {
+                root = advanceFrom;
+                reusedVisits = nodeVisits[root];
+                minQ = float.PositiveInfinity;
+                maxQ = float.NegativeInfinity;
+            }
+            else
+            {
+                ResetTree();
+                root = NewNode();
+                reusedVisits = 0;
+                if (Config.UseGraph && hasher != null) transpositions[hasher.Hash(rootState)] = root;
+            }
+            advanced = false;
+            advanceFrom = -1;
+            searchRoot = rootState;
+            observer = player;
+            sims = 0;
+            gumbelActive = false;
+            gumbelInitialized = false;
+            stopwatch.Reset();
+        }
+
+        private bool BudgetExhausted
+        {
+            get
+            {
+                var budget = Config.Budget;
+                if (budget.MaxSimulations > 0 && sims >= budget.MaxSimulations) return true;
+                if (budget.MaxMilliseconds > 0 && sims > 0 && stopwatch.Elapsed.TotalMilliseconds >= budget.MaxMilliseconds) return true;
+                if (Config.StopWhenProven && nodeProven[root] && sims > 0) return true;
+                return false;
+            }
+        }
+
+        private int RunSimulations(int maxSimulations)
+        {
+            var budget = Config.Budget;
+            int done = 0;
+            stopwatch.Start();
+            while (done < maxSimulations)
+            {
+                if (budget.MaxSimulations > 0 && sims >= budget.MaxSimulations) break;
+                if (budget.MaxMilliseconds > 0 && sims > 0 && (done & 7) == 0 && stopwatch.Elapsed.TotalMilliseconds >= budget.MaxMilliseconds) break;
+                if (Config.StopWhenProven && nodeProven[root] && sims > 0) break;
+                Simulate();
+                sims++;
+                done++;
+            }
+            stopwatch.Stop();
+            return done;
+        }
+
+        // ------------------------------------------------------------------
+        // 1 回のシミュレーション：決定化 → 選択 → 評価・展開 → 証明の伝播 → 逆伝播
+        // ------------------------------------------------------------------
+
+        private void Simulate()
+        {
+            var belief = BeliefModel;
+            TState s = belief != null ? belief.Sample(searchRoot, observer, rng) : rules.Determinize(searchRoot, observer, rng);
+            int node = root;
             int depth = 0;
             pathNodes.Clear();
             pathEdges.Clear();
             pathPlayers.Clear();
+            pathRmSigma.Clear();
+            pathRmStart.Clear();
+            rmEdgeList.Clear();
+            stepNode.Clear();
+            stepEdge.Clear();
+            stepPlayer.Clear();
+            bool solver = Config.UseSolver;
 
             while (true)
             {
                 pathNodes.Add(node);
+                if (nodeProven[node])
+                {
+                    Array.Copy(nodeProvenValue, node * pc, leafValues, 0, pc);
+                    break;
+                }
                 if (rules.IsTerminal(s))
                 {
                     Array.Clear(leafValues, 0, pc);
                     rules.GetReturns(s, leafValues);
+                    if (solver) MarkProven(node, leafValues);
                     break;
                 }
                 if (!nodeExpanded[node])
                 {
                     ExpandAndEvaluate(node, s);
+                    if (node == root && !gumbelInitialized) GumbelInit();
                     break;
                 }
                 if (depth >= Config.MaxDepth)
@@ -154,6 +349,7 @@ namespace GameMind
                     EvaluateOnly(s);
                     break;
                 }
+                if (node == root && !gumbelInitialized) GumbelInit();
 
                 players.Clear();
                 rules.GetActivePlayers(s, players);
@@ -161,21 +357,93 @@ namespace GameMind
                 for (int k = 0; k < n; k++)
                 {
                     int p = players[k];
-                    legal.Clear();
-                    rules.GetLegalActions(s, p, legal);
-                    int e = SelectEdge(node, p, node == 0, n > 1);
+                    int e = SelectEdge(node, p, s, node == root, n > 1);
                     jointEdges[k] = e;
                     joint[k] = edgeAction[e];
                     pathEdges.Add(e);
                     pathPlayers.Add(p);
                 }
-                int child = GetOrCreateChild(node, n);
-                rules.Step(s, new ReadOnlySpan<TAction>(joint, 0, n), rng);
-                node = child;
+                if (solver && n == 1)
+                {
+                    stepNode.Add(node);
+                    stepEdge.Add(jointEdges[0]);
+                    stepPlayer.Add(players[0]);
+                }
+                node = Descend(node, s, n);
                 depth++;
             }
 
+            if (solver && stepNode.Count > 0) PropagateProofs();
             Backpropagate();
+        }
+
+        /// <summary>選んだ共同行動を s に適用し、子ノード（チャンスノード経由なら乱数結果の子）を返す。</summary>
+        private int Descend(int node, TState s, int n)
+        {
+            ReadOnlySpan<TAction> act = new ReadOnlySpan<TAction>(joint, 0, n);
+            int child = LookupDecisionChild(node, n);
+            if (chance != null && Config.UseChanceNodes && (child < 0 || nodeChance[child]))
+            {
+                outcomes.Clear();
+                chance.GetChanceOutcomes(s, act, outcomes);
+                if (outcomes.Count > 0)
+                {
+                    if (child < 0)
+                    {
+                        child = NewNode();
+                        nodeChance[child] = true;
+                        RegisterDecisionChild(node, n, child, act);
+                    }
+                    pathNodes.Add(child);
+
+                    // 確率に対して訪問が最も足りない結果を選ぶ（決定的な比例配分。サンプリングより分散が小さい）
+                    float total = nodeVisits[child] + 1f;
+                    int bestKey = outcomes[0].Key;
+                    int bestChild = -1;
+                    float bestScore = float.NegativeInfinity;
+                    for (int i = 0; i < outcomes.Count; i++)
+                    {
+                        var o = outcomes[i];
+                        int oc = LookupOutcomeChild(child, o.Key);
+                        float visits = oc >= 0 ? nodeVisits[oc] : 0f;
+                        float score = o.Probability - visits / total;
+                        if (score > bestScore)
+                        {
+                            bestScore = score;
+                            bestKey = o.Key;
+                            bestChild = oc;
+                        }
+                    }
+                    chance.StepWithOutcome(s, act, bestKey, rng);
+                    if (bestChild < 0)
+                    {
+                        bestChild = CreateChild(s);
+                        jointChildren[new JointKey(child, OutcomeHash(bestKey))] = bestChild;
+                    }
+                    return bestChild;
+                }
+                if (child >= 0)
+                {
+                    // 以前は乱数があったが今回はない：特別な結果として扱う
+                    pathNodes.Add(child);
+                    rules.Step(s, act, rng);
+                    int oc = LookupOutcomeChild(child, int.MinValue);
+                    if (oc < 0)
+                    {
+                        oc = CreateChild(s);
+                        jointChildren[new JointKey(child, OutcomeHash(int.MinValue))] = oc;
+                    }
+                    return oc;
+                }
+            }
+
+            rules.Step(s, act, rng);
+            if (child < 0)
+            {
+                child = CreateChild(s);
+                RegisterDecisionChild(node, n, child, act);
+            }
+            return child;
         }
 
         private void Backpropagate()
@@ -187,22 +455,49 @@ namespace GameMind
                 int b = node * pc;
                 for (int seat = 0; seat < pc; seat++) nodeValueSum[b + seat] += leafValues[seat];
             }
+            bool normalize = Config.NormalizeValues;
             for (int i = 0; i < pathEdges.Count; i++)
             {
                 int e = pathEdges[i];
+                float u = leafValues[pathPlayers[i]];
                 edgeVisits[e]++;
-                edgeValueSum[e] += leafValues[pathPlayers[i]];
-                if (Config.NormalizeValues)
+                edgeValueSum[e] += u;
+                edgeValueSq[e] += u * u;
+                if (normalize)
                 {
                     float q = edgeValueSum[e] / edgeVisits[e];
                     if (q < minQ) minQ = q;
                     if (q > maxQ) maxQ = q;
+                }
+                float sigma = pathRmSigma[i];
+                if (sigma > 0f)
+                {
+                    // Regret Matching（重点サンプリングによる後悔の推定）：r_b += (b == a ? u / σ'(a) : 0) − u
+                    int start = pathRmStart[i];
+                    int count = rmEdgeList[start];
+                    for (int j = 1; j <= count; j++)
+                    {
+                        int b = rmEdgeList[start + j];
+                        edgeRegret[b] += (b == e ? u / sigma : 0f) - u;
+                    }
                 }
             }
         }
 
         private void ExpandAndEvaluate(int node, TState s)
         {
+            bool solver = Config.UseSolver;
+            if (solver && hints != null && node != root)
+            {
+                Array.Clear(leafValues, 0, pc);
+                if (hints.TryGetProvenReturns(s, leafValues))
+                {
+                    MarkProven(node, leafValues);
+                    nodeExpanded[node] = true;
+                    return;
+                }
+            }
+
             ctx.Reset();
             players.Clear();
             rules.GetActivePlayers(s, players);
@@ -210,13 +505,25 @@ namespace GameMind
             for (int k = 0; k < n; k++)
             {
                 var buf = ctx.AddActivePlayer(players[k]);
-                rules.GetLegalActions(s, players[k], buf);
+                bool forced = false;
+                if (solver && hints != null && n == 1)
+                {
+                    forced = hints.TryGetForcedActions(s, players[k], buf) && buf.Count > 0;
+                    if (!forced) buf.Clear();
+                }
+                if (!forced) rules.GetLegalActions(s, players[k], buf);
+                else nodeForced[node] = true;
                 ctx.PrepareSlot(k);
             }
 
             // 評価器は s を書き換えてよい（葉の状態は以後使わない）
             evaluator.Evaluate(s, ctx, rng);
-            for (int seat = 0; seat < pc; seat++) leafValues[seat] = ctx.Values[seat];
+            for (int seat = 0; seat < pc; seat++)
+            {
+                float v = ctx.Values[seat];
+                leafValues[seat] = v;
+                nodeRawValue[node * pc + seat] = v;
+            }
 
             for (int k = 0; k < n; k++)
             {
@@ -243,7 +550,7 @@ namespace GameMind
                 }
                 float uniform = 1f / count;
 
-                bool addNoise = node == 0 && Config.DirichletFraction > 0f && count > 1;
+                bool addNoise = node == root && Config.DirichletFraction > 0f && count > 1;
                 if (addNoise)
                 {
                     if (noise.Length < count) noise = new float[count * 2];
@@ -258,14 +565,56 @@ namespace GameMind
                     if (addNoise) prior = (1f - f) * prior + f * noise[i];
                     edgeAction[e] = acts[i];
                     edgePrior[e] = prior;
-                    edgeVisits[e] = 0;
-                    edgeValueSum[e] = 0f;
-                    edgeAvail[e] = 0;
-                    edgeChild[e] = -1;
+                    edgeLegalIdx[e] = nodeForced[node] ? -1 : i;
+                    ClearEdgeStats(e);
                 }
                 slotEdgeCount[slot] = count;
+                if (Config.ProgressiveWidening && n == 1 && count > 1) SortByPrior(start, count);
             }
             nodeExpanded[node] = true;
+        }
+
+        private void ClearEdgeStats(int e)
+        {
+            edgeVisits[e] = 0;
+            edgeValueSum[e] = 0f;
+            edgeValueSq[e] = 0f;
+            edgeAvail[e] = 0;
+            edgeChild[e] = -1;
+            edgeRegret[e] = 0f;
+            edgeStrategySum[e] = 0f;
+        }
+
+        /// <summary>Progressive Widening のため、辺を事前確率の高い順に並べ替える（割り当てなし）。</summary>
+        private void SortByPrior(int start, int count)
+        {
+            if (sortKeys.Length < count)
+            {
+                int m = sortKeys.Length;
+                while (m < count) m *= 2;
+                sortKeys = new float[m];
+                sortIndex = new int[m];
+                sortActions = new TAction[m];
+                sortPriors = new float[m];
+                sortLegal = new int[m];
+            }
+            for (int i = 0; i < count; i++)
+            {
+                sortKeys[i] = -edgePrior[start + i];
+                sortIndex[i] = i;
+                sortActions[i] = edgeAction[start + i];
+                sortPriors[i] = edgePrior[start + i];
+                sortLegal[i] = edgeLegalIdx[start + i];
+            }
+            // 事前確率の降順（キーは −prior）。Array.Sort（イントロソート、O(n log n)、割り当てなし）。同点の順序は決定的。
+            Array.Sort(sortKeys, sortIndex, 0, count);
+            for (int i = 0; i < count; i++)
+            {
+                int src = sortIndex[i];
+                edgeAction[start + i] = sortActions[src];
+                edgePrior[start + i] = sortPriors[src];
+                edgeLegalIdx[start + i] = sortLegal[src];
+            }
         }
 
         private void EvaluateOnly(TState s)
@@ -276,24 +625,138 @@ namespace GameMind
         }
 
         // ------------------------------------------------------------------
-        // 選択（PUCT + FPU、availability による ISMCTS 対応）
+        // MCTS-Solver
         // ------------------------------------------------------------------
 
-        private int SelectEdge(int node, int player, bool isRoot, bool simultaneous)
+        private void MarkProven(int node, float[] values)
+        {
+            nodeProven[node] = true;
+            Array.Copy(values, 0, nodeProvenValue, node * pc, pc);
+        }
+
+        /// <summary>葉から根へ、子が証明された段の親を証明できるか調べる。証明できなければそこで止める。</summary>
+        private void PropagateProofs()
+        {
+            float win = Config.SolverWinValue;
+            for (int j = stepNode.Count - 1; j >= 0; j--)
+            {
+                int node = stepNode[j];
+                if (nodeProven[node]) continue;
+                int child = edgeChild[stepEdge[j]];
+                if (child < 0 || !nodeProven[child]) return;
+                int player = stepPlayer[j];
+                int slot = node * pc + player;
+                int start = slotEdgeStart[slot];
+                int count = slotEdgeCount[slot];
+                int best = -1;
+                float bestValue = float.NegativeInfinity;
+                bool all = count > 0;
+                for (int i = 0; i < count; i++)
+                {
+                    int c = edgeChild[start + i];
+                    if (c < 0 || !nodeProven[c])
+                    {
+                        all = false;
+                        continue;
+                    }
+                    float v = nodeProvenValue[c * pc + player];
+                    if (v >= win)
+                    {
+                        best = c;
+                        bestValue = v;
+                        all = true;
+                        break;
+                    }
+                    if (v > bestValue)
+                    {
+                        bestValue = v;
+                        best = c;
+                    }
+                }
+                if (!all || best < 0) return;
+                nodeProven[node] = true;
+                Array.Copy(nodeProvenValue, best * pc, nodeProvenValue, node * pc, pc);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // 選択（PUCT + FPU、availability による ISMCTS、Progressive Widening、Solver、Regret Matching、Gumbel）
+        // ------------------------------------------------------------------
+
+        private int SelectEdge(int node, int player, TState s, bool isRoot, bool simultaneous)
         {
             int slot = node * pc + player;
-            MapLegalToEdges(slot);
+            bool slotOrder;
+            if (Config.StableLegalActions || nodeForced[node])
+            {
+                legalEdges.Clear();
+                int start = slotEdgeStart[slot];
+                int count = slotEdgeCount[slot];
+                for (int i = 0; i < count; i++) legalEdges.Add(start + i);
+                slotOrder = true;
+            }
+            else
+            {
+                legal.Clear();
+                rules.GetLegalActions(s, player, legal);
+                slotOrder = MapLegalToEdges(slot);
+            }
 
+            if (simultaneous && Config.SimultaneousSelection == SimultaneousSelection.RegretMatching)
+            {
+                return SelectRegretMatching();
+            }
+            pathRmSigma.Add(0f);
+            pathRmStart.Add(0);
+
+            if (isRoot && gumbelActive && !simultaneous && player == observer)
+            {
+                int forced = GumbelForcedEdge(slot);
+                if (forced >= 0)
+                {
+                    for (int i = 0; i < legalEdges.Count; i++)
+                    {
+                        if (legalEdges[i] == forced)
+                        {
+                            if (!Config.StableLegalActions) CountAvailability();
+                            return forced;
+                        }
+                    }
+                }
+            }
+            return SelectPuct(node, player, simultaneous, slotOrder);
+        }
+
+        private void CountAvailability()
+        {
+            for (int i = 0; i < legalEdges.Count; i++) edgeAvail[legalEdges[i]]++;
+        }
+
+        private int SelectPuct(int node, int player, bool simultaneous, bool slotOrder)
+        {
             int parentVisits = nodeVisits[node];
             float parentQ = parentVisits > 0 ? nodeValueSum[node * pc + player] / parentVisits : 0f;
-            float visitedPrior = 0f;
             int m = legalEdges.Count;
+            bool stable = Config.StableLegalActions;
+            bool solver = Config.UseSolver && !simultaneous;
+            bool graph = Config.UseGraph && !simultaneous;
+            float win = Config.SolverWinValue;
+
+            int limit = m;
+            if (Config.ProgressiveWidening && !simultaneous && slotOrder)
+            {
+                double k = Math.Ceiling(Config.WideningConstant * Math.Pow(parentVisits + 1, Config.WideningExponent));
+                limit = (int)Math.Min(m, Math.Max(Config.WideningMinActions, k));
+            }
+
+            float visitedPrior = 0f;
             for (int i = 0; i < m; i++)
             {
                 int e = legalEdges[i];
                 if (edgeVisits[e] > 0) visitedPrior += edgePrior[e];
+                if (!stable) edgeAvail[e]++;
             }
-            float fpu = parentQ - (isRoot ? Config.RootFpuReduction : Config.FpuReduction) * (float)Math.Sqrt(visitedPrior);
+            float fpu = parentQ - (node == root ? Config.RootFpuReduction : Config.FpuReduction) * (float)Math.Sqrt(visitedPrior);
             float c = Config.CPuct;
             if (Config.CPuctFactor > 0f)
             {
@@ -301,26 +764,47 @@ namespace GameMind
             }
             bool normalize = Config.NormalizeValues && maxQ > minQ;
             float range = maxQ - minQ;
+            float sqrtParent = (float)Math.Sqrt(Math.Max(1, parentVisits));
 
-            int best = legalEdges[0];
+            int best = -1;
             float bestScore = float.NegativeInfinity;
+            int considered = 0;
             for (int i = 0; i < m; i++)
             {
                 int e = legalEdges[i];
-                int avail = ++edgeAvail[e];
                 int visits = edgeVisits[e];
-                float q = visits > 0 ? edgeValueSum[e] / visits : fpu;
+                float q;
+                bool exact = false;
+                int child = edgeChild[e];
+                if (solver && child >= 0 && nodeProven[child])
+                {
+                    float pv = nodeProvenValue[child * pc + player];
+                    if (pv <= -win) continue; // 証明済みの負け手は選ばない（全部負けなら親が証明される）
+                    q = pv;
+                    exact = true;
+                }
+                else if (graph && child >= 0 && nodeVisits[child] > 0)
+                {
+                    q = nodeValueSum[child * pc + player] / nodeVisits[child];
+                }
+                else
+                {
+                    q = visits > 0 ? edgeValueSum[e] / visits : fpu;
+                }
                 if (normalize) q = (q - minQ) / range;
-                float u = c * edgePrior[e] * (float)Math.Sqrt(avail) / (1 + visits);
-                float score = q + u;
+                float sq = stable ? sqrtParent : (float)Math.Sqrt(edgeAvail[e]);
+                // 証明済みの手は価値が確定しているので探索項を付けない（未証明の兄弟を優先して証明を進める）
+                float score = exact ? q : q + c * edgePrior[e] * sq / (1 + visits);
                 if (score > bestScore)
                 {
                     bestScore = score;
                     best = e;
                 }
+                if (++considered >= limit) break;
             }
+            if (best < 0) best = legalEdges[0];
 
-            // 同時手番では、各プレイヤーの決定的な選択が同期して「全員が同時に探索する」状態に陥る。
+            // 同時手番（Decoupled）では、各プレイヤーの決定的な選択が同期して「全員が同時に探索する」状態に陥る。
             // 一定確率で一様に選び、相手が普段の手を指しているときの逸脱も評価できるようにする。
             if (simultaneous && Config.SimultaneousExploration > 0f && rng.NextFloat() < Config.SimultaneousExploration)
             {
@@ -329,26 +813,77 @@ namespace GameMind
             return best;
         }
 
+        /// <summary>
+        /// Regret Matching：正の後悔に比例した戦略 σ に探索率 γ の一様分布を混ぜた σ' から手をサンプリングする。
+        /// 平均方策の分子には σ を加える。
+        /// </summary>
+        private int SelectRegretMatching()
+        {
+            int m = legalEdges.Count;
+            float positive = 0f;
+            for (int i = 0; i < m; i++)
+            {
+                float r = edgeRegret[legalEdges[i]];
+                if (r > 0f) positive += r;
+            }
+            float gamma = Config.RegretMatchingExploration;
+            float uniform = 1f / m;
+            float x = rng.NextFloat();
+            int chosen = legalEdges[m - 1];
+            float chosenSigma = -1f;
+            float acc = 0f;
+            for (int i = 0; i < m; i++)
+            {
+                int e = legalEdges[i];
+                float r = edgeRegret[e];
+                float sigma = positive > 0f ? (r > 0f ? r / positive : 0f) : uniform;
+                edgeStrategySum[e] += sigma;
+                float sp = (1f - gamma) * sigma + gamma * uniform;
+                acc += sp;
+                if (chosenSigma < 0f && x < acc)
+                {
+                    chosen = e;
+                    chosenSigma = sp;
+                }
+                if (!Config.StableLegalActions) edgeAvail[e]++;
+            }
+            if (chosenSigma < 0f)
+            {
+                float r = edgeRegret[chosen];
+                float sigma = positive > 0f ? (r > 0f ? r / positive : 0f) : uniform;
+                chosenSigma = (1f - gamma) * sigma + gamma * uniform;
+            }
+            // 後悔の更新に使う手の一覧を残す（先頭に個数）
+            pathRmSigma.Add(Math.Max(chosenSigma, 1e-6f));
+            pathRmStart.Add(rmEdgeList.Count);
+            rmEdgeList.Add(m);
+            for (int i = 0; i < m; i++) rmEdgeList.Add(legalEdges[i]);
+            return chosen;
+        }
+
         /// <summary>現在の合法手（legal）に対応する辺のインデックスを legalEdges に詰める。足りない辺は追加する。</summary>
-        private void MapLegalToEdges(int slot)
+        /// <returns>legalEdges がスロットの並び（事前確率順）と一致するか。</returns>
+        private bool MapLegalToEdges(int slot)
         {
             legalEdges.Clear();
             int start = slotEdgeStart[slot];
             int count = slotEdgeCount[slot];
             int n = legal.Count;
 
-            // 速い経路：前回と同じ合法手が同じ順で並んでいる（完全情報ゲームの通常の場合）
+            // 速い経路：展開時と同じ合法手が同じ順で並んでいる（完全情報ゲームの通常の場合）。辺は展開時の位置を覚えている。
             if (count == n)
             {
                 bool same = true;
-                for (int i = 0; i < n; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    if (!eq.Equals(edgeAction[start + i], legal[i])) { same = false; break; }
+                    int e = start + i;
+                    int idx = edgeLegalIdx[e];
+                    if ((uint)idx >= (uint)n || !eq.Equals(edgeAction[e], legal[idx])) { same = false; break; }
                 }
                 if (same)
                 {
-                    for (int i = 0; i < n; i++) legalEdges.Add(start + i);
-                    return;
+                    for (int i = 0; i < count; i++) legalEdges.Add(start + i);
+                    return true;
                 }
             }
 
@@ -373,13 +908,12 @@ namespace GameMind
                     slotEdgeCount[slot]++;
                     edgeAction[e] = legal[i];
                     edgePrior[e] = newPrior;
-                    edgeVisits[e] = 0;
-                    edgeValueSum[e] = 0f;
-                    edgeAvail[e] = 0;
-                    edgeChild[e] = -1;
+                    edgeLegalIdx[e] = -1;
+                    ClearEdgeStats(e);
                 }
                 legalEdges.Add(e);
             }
+            return false;
         }
 
         private int FindEdge(int start, int count, TAction action)
@@ -391,27 +925,42 @@ namespace GameMind
             return -1;
         }
 
-        private int GetOrCreateChild(int node, int activeCount)
+        // ------------------------------------------------------------------
+        // 子ノードの検索と作成（木・グラフ・チャンス）
+        // ------------------------------------------------------------------
+
+        private int LookupDecisionChild(int node, int activeCount)
         {
-            if (activeCount == 1)
+            if (activeCount == 1) return edgeChild[jointEdges[0]];
+            return jointChildren.TryGetValue(new JointKey(node, JointHash(jointEdges, activeCount)), out int child) ? child : -1;
+        }
+
+        private void RegisterDecisionChild(int node, int activeCount, int child, ReadOnlySpan<TAction> act)
+        {
+            if (activeCount == 1) edgeChild[jointEdges[0]] = child;
+            else jointChildren[new JointKey(node, JointHash(jointEdges, activeCount))] = child;
+        }
+
+        private int LookupOutcomeChild(int node, int key)
+        {
+            return jointChildren.TryGetValue(new JointKey(node, OutcomeHash(key)), out int child) ? child : -1;
+        }
+
+        /// <summary>s（行動を適用した後の局面）に対応する新しい子。グラフ探索では置換表で合流先を探す。</summary>
+        private int CreateChild(TState s)
+        {
+            if (Config.UseGraph && hasher != null)
             {
-                int e = jointEdges[0];
-                int c = edgeChild[e];
-                if (c < 0)
-                {
-                    c = NewNode();
-                    edgeChild[e] = c;
-                }
+                ulong h = hasher.Hash(s);
+                if (transpositions.TryGetValue(h, out int existing)) return existing;
+                int c = NewNode();
+                transpositions.Add(h, c);
                 return c;
             }
-            var key = new JointKey(node, JointHash(jointEdges, activeCount));
-            if (!jointChildren.TryGetValue(key, out int child))
-            {
-                child = NewNode();
-                jointChildren.Add(key, child);
-            }
-            return child;
+            return NewNode();
         }
+
+        private static ulong OutcomeHash(int key) => Mix64(unchecked((ulong)(uint)key) ^ ChanceSalt);
 
         private static ulong JointHash(int[] edges, int count)
         {
@@ -432,53 +981,269 @@ namespace GameMind
         }
 
         // ------------------------------------------------------------------
+        // Gumbel AlphaZero（Danihelka ほか 2022）：Gumbel-Top-k ＋ Sequential Halving ＋ completed Q
+        // ------------------------------------------------------------------
+
+        private bool RootIsSingleObserver()
+        {
+            int b = root * pc;
+            if (slotEdgeCount[b + observer] == 0) return false;
+            for (int seat = 0; seat < pc; seat++)
+            {
+                if (seat != observer && slotEdgeCount[b + seat] > 0) return false;
+            }
+            return true;
+        }
+
+        private void GumbelInit()
+        {
+            gumbelInitialized = true;
+            gumbelActive = false;
+            if (!Config.UseGumbel || !nodeExpanded[root] || nodeProven[root] || !RootIsSingleObserver()) return;
+            int slot = root * pc + observer;
+            int start = slotEdgeStart[slot];
+            int count = slotEdgeCount[slot];
+            if (gumbelNoise.Length < count)
+            {
+                gumbelNoise = new float[count * 2];
+                gumbelScratch = new float[count * 2];
+            }
+            for (int i = 0; i < count; i++)
+            {
+                gumbelNoise[i] = rng.NextGumbel();
+                gumbelScratch[i] = gumbelNoise[i] + Logit(start + i);
+            }
+            int m = Math.Max(1, Math.Min(Config.GumbelSampledActions, count));
+            if (gumbelCand.Length < m)
+            {
+                gumbelCand = new int[m * 2];
+                gumbelPhaseVisits = new int[m * 2];
+            }
+            // Gumbel-Top-k：g + logit の上位 m 手（非復元抽出と同じ分布）
+            for (int j = 0; j < m; j++)
+            {
+                int bi = -1;
+                float bv = float.NegativeInfinity;
+                for (int i = 0; i < count; i++)
+                {
+                    if (gumbelScratch[i] > bv)
+                    {
+                        bv = gumbelScratch[i];
+                        bi = i;
+                    }
+                }
+                gumbelCand[j] = bi;
+                gumbelScratch[bi] = float.NegativeInfinity;
+                gumbelPhaseVisits[j] = 0;
+            }
+            gumbelRemaining = m;
+            gumbelPhases = m <= 1 ? 1 : (int)Math.Ceiling(Math.Log(m, 2));
+            int total = Config.Budget.MaxSimulations > 0 ? Config.Budget.MaxSimulations : Config.GumbelDefaultSimulations;
+            gumbelBudget = Math.Max(1, total - sims);
+            gumbelTarget = Math.Max(1, gumbelBudget / (gumbelPhases * gumbelRemaining));
+            gumbelActive = true;
+        }
+
+        private float Logit(int e) => (float)Math.Log(Math.Max(edgePrior[e], 1e-8f));
+
+        /// <summary>Sequential Halving の予定に従って、このシミュレーションでルートに強制する辺を返す。</summary>
+        private int GumbelForcedEdge(int slot)
+        {
+            int start = slotEdgeStart[slot];
+            if (gumbelRemaining <= 1) return start + gumbelCand[0];
+            int pick = -1;
+            int minVisits = int.MaxValue;
+            for (int j = 0; j < gumbelRemaining; j++)
+            {
+                if (gumbelPhaseVisits[j] < minVisits)
+                {
+                    minVisits = gumbelPhaseVisits[j];
+                    pick = j;
+                }
+            }
+            if (minVisits >= gumbelTarget)
+            {
+                GumbelHalve(slot);
+                if (gumbelRemaining <= 1) return start + gumbelCand[0];
+                pick = 0;
+            }
+            gumbelPhaseVisits[pick]++;
+            return start + gumbelCand[pick];
+        }
+
+        private void GumbelHalve(int slot)
+        {
+            int start = slotEdgeStart[slot];
+            int count = slotEdgeCount[slot];
+            int maxN = MaxVisits(start, count);
+            // 候補を g + logit + σ(q̂) の降順に並べ、上位半分を残す
+            for (int i = 1; i < gumbelRemaining; i++)
+            {
+                int cand = gumbelCand[i];
+                float key = GumbelScore(start, cand, maxN);
+                int j = i - 1;
+                while (j >= 0 && GumbelScore(start, gumbelCand[j], maxN) < key)
+                {
+                    gumbelCand[j + 1] = gumbelCand[j];
+                    j--;
+                }
+                gumbelCand[j + 1] = cand;
+            }
+            gumbelRemaining = (gumbelRemaining + 1) / 2;
+            for (int j = 0; j < gumbelRemaining; j++) gumbelPhaseVisits[j] = 0;
+            gumbelTarget = Math.Max(1, gumbelBudget / (gumbelPhases * gumbelRemaining));
+        }
+
+        private int MaxVisits(int start, int count)
+        {
+            int maxN = 0;
+            for (int i = 0; i < count; i++) maxN = Math.Max(maxN, edgeVisits[start + i]);
+            return maxN;
+        }
+
+        private float GumbelScore(int start, int offset, int maxN)
+        {
+            int e = start + offset;
+            float q = edgeVisits[e] > 0 ? edgeValueSum[e] / edgeVisits[e] : 0f;
+            return gumbelNoise[offset] + Logit(e) + Sigma(NormalizeQ(q), maxN);
+        }
+
+        private float Sigma(float qHat, int maxN) => (Config.GumbelCVisit + maxN) * Config.GumbelCScale * qHat;
+
+        private float NormalizeQ(float q)
+        {
+            if (Config.NormalizeValues && maxQ > minQ) return Math.Max(0f, Math.Min(1f, (q - minQ) / (maxQ - minQ)));
+            return Math.Max(0f, Math.Min(1f, (q + 1f) * 0.5f));
+        }
+
+        /// <summary>改善方策 π' = softmax(logit + σ(completed Q)) を dest（スロットの並び）に書く。</summary>
+        private void ImprovedPolicyGumbel(int slot, int player, float[] dest)
+        {
+            int start = slotEdgeStart[slot];
+            int count = slotEdgeCount[slot];
+            int maxN = MaxVisits(start, count);
+            // v_mix：未訪問の手の価値の補完（評価器の価値と、訪問済みの手の事前確率で重み付けた Q の混合）
+            float vHat = nodeRawValue[root * pc + player];
+            float sumN = 0f, sumPi = 0f, sumPiQ = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                int e = start + i;
+                int v = edgeVisits[e];
+                if (v == 0) continue;
+                sumN += v;
+                sumPi += edgePrior[e];
+                sumPiQ += edgePrior[e] * (edgeValueSum[e] / v);
+            }
+            float vMix = sumPi > 0f ? (vHat + sumN / sumPi * sumPiQ) / (1f + sumN) : vHat;
+            float maxLogit = float.NegativeInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                int e = start + i;
+                float q = edgeVisits[e] > 0 ? edgeValueSum[e] / edgeVisits[e] : vMix;
+                float z = Logit(e) + Sigma(NormalizeQ(q), maxN);
+                dest[i] = z;
+                if (z > maxLogit) maxLogit = z;
+            }
+            float total = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                dest[i] = (float)Math.Exp(dest[i] - maxLogit);
+                total += dest[i];
+            }
+            for (int i = 0; i < count; i++) dest[i] /= total;
+        }
+
+        // ------------------------------------------------------------------
         // 結果の組み立て
         // ------------------------------------------------------------------
 
-        private SearchResult<TAction> BuildResult(int player, int sims, double ms)
+        private SearchResult<TAction> BuildResult()
         {
+            int player = observer;
             var result = new SearchResult<TAction>
             {
                 Player = player,
                 Simulations = sims,
-                ElapsedMilliseconds = ms,
+                ElapsedMilliseconds = stopwatch.Elapsed.TotalMilliseconds,
                 NodeCount = nodeCount,
+                ReusedVisits = reusedVisits,
+                UsedGumbel = gumbelActive,
             };
 
             var rootValues = new float[pc];
-            if (nodeVisits[0] > 0)
+            if (nodeVisits[root] > 0)
             {
-                for (int seat = 0; seat < pc; seat++) rootValues[seat] = nodeValueSum[seat] / nodeVisits[0];
+                for (int seat = 0; seat < pc; seat++) rootValues[seat] = nodeValueSum[root * pc + seat] / nodeVisits[root];
             }
             result.RootValues = rootValues;
+            if (nodeProven[root])
+            {
+                result.IsProven = true;
+                var pv = new float[pc];
+                Array.Copy(nodeProvenValue, root * pc, pv, 0, pc);
+                result.ProvenValues = pv;
+            }
+
+            int activeSeats = 0;
+            for (int seat = 0; seat < pc; seat++)
+            {
+                if (slotEdgeCount[root * pc + seat] > 0) activeSeats++;
+            }
 
             var policies = new List<PlayerPolicy<TAction>>();
             IReadOnlyList<ActionStats<TAction>> own = Array.Empty<ActionStats<TAction>>();
             for (int seat = 0; seat < pc; seat++)
             {
-                if (slotEdgeCount[seat] == 0) continue;
-                var stats = CollectStats(seat);
+                int slot = root * pc + seat;
+                if (slotEdgeCount[slot] == 0) continue;
+                var stats = CollectStats(slot, seat, activeSeats > 1, out int bestIndexInSlot, seat == player);
                 policies.Add(new PlayerPolicy<TAction>(seat, stats));
-                if (seat == player) own = stats;
+                if (seat == player)
+                {
+                    own = stats;
+                    result.BestAction = edgeAction[slotEdgeStart[slot] + bestIndexInSlot];
+                }
             }
             result.RootPolicies = policies;
             result.Actions = own;
             result.HasAction = own.Count > 0;
-            if (own.Count > 0) result.BestAction = own[ChooseFinal(own)].Action;
             result.PrincipalVariation = BuildPrincipalVariation();
+            advanceFrom = root;
             return result;
         }
 
-        private List<ActionStats<TAction>> CollectStats(int slot)
+        private List<ActionStats<TAction>> CollectStats(int slot, int player, bool simultaneous, out int bestIndex, bool chooseFinal)
         {
             int start = slotEdgeStart[slot];
             int count = slotEdgeCount[slot];
+            var policy = new float[count];
+            bool rm = simultaneous && Config.SimultaneousSelection == SimultaneousSelection.RegretMatching;
+            if (rm)
+            {
+                float total = 0f;
+                for (int i = 0; i < count; i++) total += edgeStrategySum[start + i];
+                for (int i = 0; i < count; i++) policy[i] = total > 0f ? edgeStrategySum[start + i] / total : 1f / count;
+            }
+            else if (gumbelActive && player == observer)
+            {
+                ImprovedPolicyGumbel(slot, player, policy);
+            }
+            else
+            {
+                int total = 0;
+                for (int i = 0; i < count; i++) total += edgeVisits[start + i];
+                for (int i = 0; i < count; i++) policy[i] = total > 0 ? (float)edgeVisits[start + i] / total : 1f / count;
+            }
+
+            bestIndex = chooseFinal ? ChooseFinal(slot, player, simultaneous, rm, policy) : 0;
+
             var list = new List<ActionStats<TAction>>(count);
             for (int i = 0; i < count; i++)
             {
                 int e = start + i;
                 int v = edgeVisits[e];
-                list.Add(new ActionStats<TAction>(edgeAction[e], v, v > 0 ? edgeValueSum[e] / v : 0f, edgePrior[e]));
+                list.Add(new ActionStats<TAction>(edgeAction[e], v, v > 0 ? edgeValueSum[e] / v : 0f, edgePrior[e], policy[i],
+                    simultaneous ? ProofStatus.Unknown : Proof(e, player)));
             }
             list.Sort((a, b) =>
             {
@@ -488,31 +1253,168 @@ namespace GameMind
             return list;
         }
 
-        private int ChooseFinal(IReadOnlyList<ActionStats<TAction>> stats)
+        private ProofStatus Proof(int e, int player)
         {
-            float t = Config.FinalTemperature;
-            if (t <= 0f) return 0; // 訪問回数の多い順に並んでいる
-            double total = 0;
-            var w = new double[stats.Count];
-            for (int i = 0; i < w.Length; i++)
+            int c = edgeChild[e];
+            if (c < 0 || !nodeProven[c]) return ProofStatus.Unknown;
+            float v = nodeProvenValue[c * pc + player];
+            if (v >= Config.SolverWinValue) return ProofStatus.Win;
+            if (v <= -Config.SolverWinValue) return ProofStatus.Loss;
+            return ProofStatus.Draw;
+        }
+
+        /// <summary>最終手（スロット内の位置）を選ぶ。証明 → Gumbel → Regret Matching → 温度 → LCB / 最多訪問 → 意図的なミス。</summary>
+        private int ChooseFinal(int slot, int player, bool simultaneous, bool rm, float[] policy)
+        {
+            int start = slotEdgeStart[slot];
+            int count = slotEdgeCount[slot];
+            int best = -1;
+
+            if (!simultaneous && Config.UseSolver)
             {
-                w[i] = Math.Pow(stats[i].Visits, 1.0 / t);
-                total += w[i];
+                // 証明済みの勝ち手があればそれを選ぶ
+                for (int i = 0; i < count; i++)
+                {
+                    if (Proof(start + i, player) == ProofStatus.Win) { best = i; break; }
+                }
             }
-            if (!(total > 0)) return 0;
-            double r = rng.NextDouble() * total;
-            for (int i = 0; i < w.Length; i++)
+            if (best < 0 && gumbelActive && player == observer)
             {
-                r -= w[i];
-                if (r < 0) return i;
+                int maxN = MaxVisits(start, count);
+                float bv = float.NegativeInfinity;
+                for (int j = 0; j < gumbelRemaining; j++)
+                {
+                    float sc = GumbelScore(start, gumbelCand[j], maxN);
+                    if (sc > bv)
+                    {
+                        bv = sc;
+                        best = gumbelCand[j];
+                    }
+                }
             }
-            return w.Length - 1;
+            if (best < 0 && rm)
+            {
+                if (Config.SampleSimultaneousPolicy) best = SampleIndex(policy, count);
+                else best = ArgMax(policy, count);
+            }
+            if (best < 0 && Config.FinalTemperature > 0f)
+            {
+                double t = Config.FinalTemperature;
+                double total = 0;
+                for (int i = 0; i < count; i++) total += Math.Pow(edgeVisits[start + i], 1.0 / t);
+                if (total > 0)
+                {
+                    double r = rng.NextDouble() * total;
+                    for (int i = 0; i < count; i++)
+                    {
+                        r -= Math.Pow(edgeVisits[start + i], 1.0 / t);
+                        if (r < 0) { best = i; break; }
+                    }
+                    if (best < 0) best = count - 1;
+                }
+            }
+            if (best < 0) best = ChooseByVisitsOrLcb(start, count, player, simultaneous);
+
+            if (Config.MistakeRate > 0f && count > 1 && rng.NextFloat() < Config.MistakeRate)
+            {
+                // 意図的なミス：最善手以外の訪問済みの手を、訪問回数に比例して選ぶ
+                int total = 0;
+                for (int i = 0; i < count; i++)
+                {
+                    if (i != best) total += edgeVisits[start + i];
+                }
+                if (total > 0)
+                {
+                    int r = rng.NextInt(total);
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (i == best) continue;
+                        r -= edgeVisits[start + i];
+                        if (r < 0) return i;
+                    }
+                }
+            }
+            return best;
+        }
+
+        private int ChooseByVisitsOrLcb(int start, int count, int player, bool simultaneous)
+        {
+            bool avoidLoss = Config.UseSolver && !simultaneous;
+            int best = -1;
+            int maxN = 0;
+            for (int i = 0; i < count; i++)
+            {
+                int e = start + i;
+                if (avoidLoss && Proof(e, player) == ProofStatus.Loss) continue;
+                int v = edgeVisits[e];
+                float q = v > 0 ? edgeValueSum[e] / v : float.NegativeInfinity;
+                if (best < 0 || v > maxN || (v == maxN && q > edgeValueSum[start + best] / Math.Max(1, edgeVisits[start + best])))
+                {
+                    best = i;
+                    maxN = v;
+                }
+            }
+            if (best < 0) return ChooseByVisitsOrLcbIgnoringProofs(start, count);
+            if (Config.FinalSelection != FinalActionSelection.Lcb) return best;
+
+            // LCB：Q − z·√(分散 / N) が最大の手（十分に訪問された手だけ）
+            int minVisits = Math.Max(2, (int)Math.Ceiling(Config.LcbMinVisitFraction * maxN));
+            float z = Config.LcbZ;
+            int lcbBest = best;
+            float lcbBestValue = float.NegativeInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                int e = start + i;
+                int v = edgeVisits[e];
+                if (v < minVisits) continue;
+                if (avoidLoss && Proof(e, player) == ProofStatus.Loss) continue;
+                float mean = edgeValueSum[e] / v;
+                float variance = Math.Max(0f, edgeValueSq[e] / v - mean * mean) * v / (v - 1);
+                float lcb = mean - z * (float)Math.Sqrt((variance + 1e-4f) / v);
+                if (lcb > lcbBestValue)
+                {
+                    lcbBestValue = lcb;
+                    lcbBest = i;
+                }
+            }
+            return lcbBest;
+        }
+
+        private int ChooseByVisitsOrLcbIgnoringProofs(int start, int count)
+        {
+            int best = 0;
+            for (int i = 1; i < count; i++)
+            {
+                if (edgeVisits[start + i] > edgeVisits[start + best]) best = i;
+            }
+            return best;
+        }
+
+        private static int ArgMax(float[] values, int count)
+        {
+            int best = 0;
+            for (int i = 1; i < count; i++)
+            {
+                if (values[i] > values[best]) best = i;
+            }
+            return best;
+        }
+
+        private int SampleIndex(float[] probs, int count)
+        {
+            float r = rng.NextFloat();
+            for (int i = 0; i < count; i++)
+            {
+                r -= probs[i];
+                if (r < 0f) return i;
+            }
+            return count - 1;
         }
 
         private List<PvStep<TAction>> BuildPrincipalVariation()
         {
             var pv = new List<PvStep<TAction>>();
-            int node = 0;
+            int node = root;
             var chosen = new int[pc];
             for (int depth = 0; depth < Config.PrincipalVariationLength; depth++)
             {
@@ -544,7 +1446,7 @@ namespace GameMind
                 {
                     child = -1;
                 }
-                if (child < 0) break;
+                if (child < 0 || nodeChance[child]) break;
                 node = child;
             }
             return pv;
@@ -559,6 +1461,7 @@ namespace GameMind
             nodeCount = 0;
             edgeCount = 0;
             jointChildren.Clear();
+            transpositions.Clear();
             minQ = float.PositiveInfinity;
             maxQ = float.NegativeInfinity;
         }
@@ -569,10 +1472,14 @@ namespace GameMind
             int n = nodeCount++;
             nodeVisits[n] = 0;
             nodeExpanded[n] = false;
+            nodeProven[n] = false;
+            nodeChance[n] = false;
+            nodeForced[n] = false;
             int b = n * pc;
             for (int seat = 0; seat < pc; seat++)
             {
                 nodeValueSum[b + seat] = 0f;
+                nodeRawValue[b + seat] = 0f;
                 slotEdgeStart[b + seat] = 0;
                 slotEdgeCount[b + seat] = 0;
                 slotEdgeCap[b + seat] = 0;
@@ -601,8 +1508,12 @@ namespace GameMind
                 Array.Copy(edgePrior, oldStart, edgePrior, newStart, oldCount);
                 Array.Copy(edgeVisits, oldStart, edgeVisits, newStart, oldCount);
                 Array.Copy(edgeValueSum, oldStart, edgeValueSum, newStart, oldCount);
+                Array.Copy(edgeValueSq, oldStart, edgeValueSq, newStart, oldCount);
                 Array.Copy(edgeAvail, oldStart, edgeAvail, newStart, oldCount);
                 Array.Copy(edgeChild, oldStart, edgeChild, newStart, oldCount);
+                Array.Copy(edgeLegalIdx, oldStart, edgeLegalIdx, newStart, oldCount);
+                Array.Copy(edgeRegret, oldStart, edgeRegret, newStart, oldCount);
+                Array.Copy(edgeStrategySum, oldStart, edgeStrategySum, newStart, oldCount);
             }
             slotEdgeStart[slot] = newStart;
             slotEdgeCap[slot] = newCap;
@@ -612,7 +1523,12 @@ namespace GameMind
         {
             Array.Resize(ref nodeVisits, capacity);
             Array.Resize(ref nodeExpanded, capacity);
+            Array.Resize(ref nodeProven, capacity);
+            Array.Resize(ref nodeChance, capacity);
+            Array.Resize(ref nodeForced, capacity);
             Array.Resize(ref nodeValueSum, capacity * pc);
+            Array.Resize(ref nodeRawValue, capacity * pc);
+            Array.Resize(ref nodeProvenValue, capacity * pc);
             Array.Resize(ref slotEdgeStart, capacity * pc);
             Array.Resize(ref slotEdgeCount, capacity * pc);
             Array.Resize(ref slotEdgeCap, capacity * pc);
@@ -624,8 +1540,12 @@ namespace GameMind
             Array.Resize(ref edgePrior, capacity);
             Array.Resize(ref edgeVisits, capacity);
             Array.Resize(ref edgeValueSum, capacity);
+            Array.Resize(ref edgeValueSq, capacity);
             Array.Resize(ref edgeAvail, capacity);
             Array.Resize(ref edgeChild, capacity);
+            Array.Resize(ref edgeLegalIdx, capacity);
+            Array.Resize(ref edgeRegret, capacity);
+            Array.Resize(ref edgeStrategySum, capacity);
         }
 
         private readonly struct JointKey : IEquatable<JointKey>
@@ -645,6 +1565,64 @@ namespace GameMind
 
             public override int GetHashCode() => unchecked((int)Mix64(edges ^ ((ulong)node * 0x9E3779B97F4A7C15UL)));
         }
+
+        private sealed class Session : SearchSession<TAction>
+        {
+            private readonly Mcts<TState, TAction, TRules, TEval> owner;
+            private readonly int generation;
+
+            public Session(Mcts<TState, TAction, TRules, TEval> owner, int generation)
+            {
+                this.owner = owner;
+                this.generation = generation;
+            }
+
+            public override bool IsComplete
+            {
+                get
+                {
+                    Check();
+                    return owner.BudgetExhausted;
+                }
+            }
+
+            public override int Simulations
+            {
+                get
+                {
+                    Check();
+                    return owner.sims;
+                }
+            }
+
+            public override double ElapsedMilliseconds
+            {
+                get
+                {
+                    Check();
+                    return owner.stopwatch.Elapsed.TotalMilliseconds;
+                }
+            }
+
+            public override int Run(int maxSimulations)
+            {
+                Check();
+                if (maxSimulations <= 0) return 0;
+                return owner.RunSimulations(maxSimulations);
+            }
+
+            public override SearchResult<TAction> GetResult()
+            {
+                Check();
+                return owner.BuildResult();
+            }
+
+            private void Check()
+            {
+                if (owner.generation != generation || !owner.searching)
+                    throw new InvalidOperationException("This search session is no longer valid (a newer search was started).");
+            }
+        }
     }
 
     /// <summary>
@@ -662,7 +1640,26 @@ namespace GameMind
 
         public SearchConfig Config => mcts.Config;
 
+        /// <summary>決定化に使う信念モデル（null ならルールの Determinize）。</summary>
+        public IBeliefModel<TState> BeliefModel
+        {
+            get => mcts.BeliefModel;
+            set => mcts.BeliefModel = value;
+        }
+
         /// <summary>player の視点で state から探索する。state は変更しない。</summary>
         public SearchResult<TAction> Search(TState state, int player, ulong seed = 0) => mcts.Search(state, player, seed);
+
+        /// <summary>フレーム分割探索を始める（<see cref="SearchSession{TAction}"/>）。</summary>
+        public SearchSession<TAction> BeginSearch(TState state, int player, ulong seed = 0) => mcts.BeginSearch(state, player, seed);
+
+        /// <summary>木の再利用：実際に行われた行動を伝える（<see cref="SearchConfig.ReuseTree"/>）。</summary>
+        public bool AdvanceRoot(int player, TAction action) => mcts.AdvanceRoot(player, action);
+
+        /// <summary>木の再利用：実際に行われた共同行動を伝える。</summary>
+        public bool AdvanceRoot(ReadOnlySpan<int> players, ReadOnlySpan<TAction> actions) => mcts.AdvanceRoot(players, actions);
+
+        /// <summary>保持している木を捨てる。</summary>
+        public void ClearTree() => mcts.ClearTree();
     }
 }
