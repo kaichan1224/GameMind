@@ -10,5 +10,5 @@ GameMind の実装記録の索引です。各マイルストーンの詳細は `
 | M3 | ニューラルネット | 完了（PR #1） | [M3.md](progress/M3.md) |
 | M4 | 強化学習と CLI | 完了（PR #4） | [M4.md](progress/M4.md) |
 | M5 | 説明可能 AI | 完了（PR #3） | [M5.md](progress/M5.md) |
-| M6 | モデル書き出しと Unity 統合 | 未着手 | — |
+| M6 | モデル書き出しと Unity 統合 | 完了（PR #5） | [M6.md](progress/M6.md) |
 | M7 | 0.1.0 リリース準備 | 未着手 | — |

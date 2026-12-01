@@ -6,7 +6,8 @@
 - ランタイムのソースの正は `Packages/com.gamemind.core/Runtime/<Layer>/`。`dotnet/GameMind/GameMind.csproj` がそれを glob で取り込む（Unity 依存の `Runtime/Unity` は除外）。新しいファイルは置くだけでよく、csproj を編集しない。
 - 層：Core ← Search / Neural ← Training / Explainability ← Unity。逆向きの参照は禁止。Search は Neural を参照しない。
 - Unity では層ごとに別アセンブリになる。**層をまたぐアクセスは public のみ**（`internal` は同じ層の中だけ）。
-- サンプルとテスト用ゲームは `dotnet/GameMind.Samples/`、テストは `dotnet/GameMind.Tests/<Layer>/`。
+- テスト用ゲームと学習定義は `dotnet/GameMind.Samples/`。五目並べ・コマンドバトル・ポーカーのロジックは Unity のサンプルと共有するため `Packages/com.gamemind.core/Samples~/<Game>/Logic/` に置き、`GameMind.Samples.csproj` が glob で取り込む。テストは `dotnet/GameMind.Tests/<Layer>/`（CLI は `Cli/`）。Unity の EditMode テストは `Packages/com.gamemind.core/Tests/Editor/`。
+- パッケージ内にファイルを足したら `python3 tools/unity_meta.py` で固定 GUID の `.meta` を作る（CI が `--check` で検査する）。
 
 ## 言語・互換性
 - C# 9（Unity 2021.3 に合わせる）。file-scoped namespace、global using、record struct、`required` は使わない。
