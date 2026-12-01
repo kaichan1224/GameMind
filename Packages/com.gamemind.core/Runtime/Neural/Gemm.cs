@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace GameMind.Neural
@@ -7,8 +8,9 @@ namespace GameMind.Neural
     /// <summary>
     /// 行列積（GEMM）。すべて行優先で、C[M,N] = A[M,K] · B[K,N] の形を基本にする。
     /// <list type="bullet">
-    /// <item>SIMD：<see cref="Vector{T}"/> で N 方向を並列化し、4 行 × 2 ベクトルのレジスタブロックで計算する。
-    /// 1 行（バッチ 1 の推論）は 4 ベクトル幅 × K の 2 段展開で 8 本の独立な累積にする。</item>
+    /// <item>SIMD：<see cref="Vector{T}"/> で N 方向を並列化し、4 行 × 4 ベクトル（ARM64、SIMD レジスタ 32 本）または
+    /// 4 行 × 2 ベクトル（x64、16 本）のレジスタブロックで計算する。N がベクトル幅の倍数なら Span&lt;Vector&lt;float&gt;&gt; で
+    /// 境界検査の少ない経路を使う。1 行（バッチ 1 の推論）は 4 ベクトル幅のパネルで計算する。</item>
     /// <item>キャッシュ：K を <see cref="KBlock"/> ごとに分割し、B のパネルを L1 に載せたまま行を走査する。</item>
     /// <item>重みの事前転置：Linear の重みは [入力, 出力] で持つので、順伝播は転置なしでこの形になる。</item>
     /// <item>並列：積和の回数が <see cref="ParallelThreshold"/> 以上なら行（行が少なければ列）を Parallel.For で分ける。</item>
@@ -16,7 +18,7 @@ namespace GameMind.Neural
     /// </list>
     /// 並列経路は Parallel.For の内部で少量の割り当てがある。割り当てゼロが必要な推論は閾値未満に収まる。
     /// </summary>
-    public static class Gemm
+    public static partial class Gemm
     {
         /// <summary>K 方向のブロックの大きさ。</summary>
         public const int KBlock = 256;
@@ -191,6 +193,7 @@ namespace GameMind.Neural
 
         // ---------------- スカラー経路 ----------------
 
+        [MethodImpl(Hot)]
         private static void RunScalar(float[] a, int aOff, float[] b, int bOff, float[] c, int cOff, int k, int n, int r0, int r1, int c0, int c1)
         {
             int w = c1 - c0;
@@ -214,8 +217,14 @@ namespace GameMind.Neural
 
         // ---------------- SIMD 経路 ----------------
 
+        [MethodImpl(Hot)]
         private static void RunSimd(float[] a, int aOff, float[] b, int bOff, float[] c, int cOff, int k, int n, int r0, int r1, int c0, int c1)
         {
+            if (n % Vector<float>.Count == 0)
+            {
+                RunAligned(a, aOff, b, bOff, c, cOff, k, n, r0, r1, c0, c1);
+                return;
+            }
             int rows4End = r0 + ((r1 - r0) & ~3);
             if (rows4End > r0)
             {
@@ -229,6 +238,7 @@ namespace GameMind.Neural
         }
 
         /// <summary>4 行 × 2 ベクトルのマイクロカーネルで [r0,r1) × [c0,c1) を K ブロック [k0,k1) 分だけ累積する。</summary>
+        [MethodImpl(Hot)]
         private static void Block4Rows(float[] a, int aOff, float[] b, int bOff, float[] c, int cOff, int k, int n,
             int r0, int r1, int c0, int c1, int k0, int k1)
         {
@@ -303,6 +313,7 @@ namespace GameMind.Neural
         }
 
         /// <summary>1 行の行列ベクトル積。4 ベクトル幅のパネルごとに K を 2 段展開し、8 本の累積で FMA の待ちを隠す。</summary>
+        [MethodImpl(Hot)]
         private static void Row1(float[] a, int ai, float[] b, int bOff, float[] c, int ci, int k, int n, int c0, int c1)
         {
             int V = Vector<float>.Count;

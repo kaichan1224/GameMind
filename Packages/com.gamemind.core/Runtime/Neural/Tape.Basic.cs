@@ -162,15 +162,29 @@ namespace GameMind.Neural
         private const float GeluC = 0.7978845608f; // sqrt(2/pi)
         private const float GeluA = 0.044715f;
 
-        /// <summary>GELU（tanh 近似）。</summary>
+        /// <summary>GELU（tanh 近似。tanh は <see cref="FastMath.Tanh(float)"/> で計算し、SIMD で並列化する）。</summary>
         public Tensor Gelu(Tensor x)
         {
             var y = NewLike(x);
             float[] xd = x.Data, yd = y.Data;
-            for (int i = 0; i < x.Length; i++)
+            int n = x.Length, i = 0;
+            if (Gemm.UseSimd)
+            {
+                int V = Vector<float>.Count;
+                var c = new Vector<float>(GeluC);
+                var a = new Vector<float>(GeluA);
+                var half = new Vector<float>(0.5f);
+                for (; i + V <= n; i += V)
+                {
+                    var v = new Vector<float>(xd, i);
+                    var t = FastMath.Tanh(c * (v + a * v * v * v));
+                    (half * v * (Vector<float>.One + t)).CopyTo(yd, i);
+                }
+            }
+            for (; i < n; i++)
             {
                 float v = xd[i];
-                yd[i] = 0.5f * v * (1f + MathF.Tanh(GeluC * (v + GeluA * v * v * v)));
+                yd[i] = 0.5f * v * (1f + FastMath.Tanh(GeluC * (v + GeluA * v * v * v)));
             }
             Record(OpKind.Gelu, y, x);
             return y;
@@ -183,7 +197,7 @@ namespace GameMind.Neural
             for (int i = 0; i < r.A.Length; i++)
             {
                 float v = xd[i];
-                float t = MathF.Tanh(GeluC * (v + GeluA * v * v * v));
+                float t = FastMath.Tanh(GeluC * (v + GeluA * v * v * v));
                 float d = 0.5f * (1f + t) + 0.5f * v * (1f - t * t) * GeluC * (1f + 3f * GeluA * v * v);
                 dx[i] += g[i] * d;
             }
@@ -222,16 +236,28 @@ namespace GameMind.Neural
             for (int i = 0; i < r.A.Length; i++) dx[i] += g[i] * (1f - yd[i] * yd[i]);
         }
 
-        /// <summary>SwiGLU のゲート：silu(gate) ⊙ up（同じ形）。</summary>
+        /// <summary>SwiGLU のゲート：silu(gate) ⊙ up（同じ形）。シグモイドは <see cref="FastMath.Sigmoid"/>。</summary>
         public Tensor SiluMul(Tensor gate, Tensor up)
         {
             CheckSameLength(gate, up, "SiluMul");
             var y = NewLike(gate);
             float[] a = gate.Data, b = up.Data, yd = y.Data;
-            for (int i = 0; i < gate.Length; i++)
+            int n = gate.Length, i = 0;
+            if (Gemm.UseSimd)
+            {
+                int V = Vector<float>.Count;
+                var half = new Vector<float>(0.5f);
+                for (; i + V <= n; i += V)
+                {
+                    var v = new Vector<float>(a, i);
+                    var s = half + half * FastMath.Tanh(half * v);
+                    (v * s * new Vector<float>(b, i)).CopyTo(yd, i);
+                }
+            }
+            for (; i < n; i++)
             {
                 float v = a[i];
-                float s = 1f / (1f + MathF.Exp(-v));
+                float s = FastMath.Sigmoid(v);
                 yd[i] = v * s * b[i];
             }
             Record(OpKind.SiluMul, y, gate, up);
@@ -245,7 +271,7 @@ namespace GameMind.Neural
             for (int i = 0; i < r.A.Length; i++)
             {
                 float v = a[i];
-                float s = 1f / (1f + MathF.Exp(-v));
+                float s = FastMath.Sigmoid(v);
                 if (ga) r.A.Grad[i] += g[i] * b[i] * (s + v * s * (1f - s));
                 if (gb) r.B.Grad[i] += g[i] * v * s;
             }
