@@ -8,7 +8,7 @@ GameMind の実装記録の索引です。各マイルストーンの詳細は `
 | M1 | Core と MCTS の骨格 | 完了 | [M0-M1.md](progress/M0-M1.md) |
 | M2 | 高度な探索と 3 つのサンプル | 完了（PR #2） | [M2.md](progress/M2.md) |
 | M3 | ニューラルネット | 完了（PR #1） | [M3.md](progress/M3.md) |
-| M4 | 強化学習と CLI | 未着手 | — |
-| M5 | 説明可能 AI | 未着手 | — |
+| M4 | 強化学習と CLI | 完了（PR #4） | [M4.md](progress/M4.md) |
+| M5 | 説明可能 AI | 完了（PR #3） | [M5.md](progress/M5.md) |
 | M6 | モデル書き出しと Unity 統合 | 未着手 | — |
 | M7 | 0.1.0 リリース準備 | 未着手 | — |
