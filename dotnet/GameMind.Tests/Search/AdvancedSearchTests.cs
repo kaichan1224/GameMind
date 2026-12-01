@@ -138,6 +138,13 @@ namespace GameMind.Tests.Search
         // ---------------- Chance nodes ----------------
 
         [Fact]
+        public void DiceGamblePassesValidator()
+        {
+            var report = RulesValidator.Run(new DiceGambleRules(), new DiceGambleState());
+            Assert.True(report.Passed, report.ToString());
+        }
+
+        [Fact]
         public void ChanceNodesEstimateExpectationAccurately()
         {
             var rules = new DiceGambleRules();
