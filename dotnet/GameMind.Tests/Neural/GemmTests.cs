@@ -45,6 +45,14 @@ namespace GameMind.Tests.Neural
         [InlineData(17, 513, 70)]
         [InlineData(64, 64, 64)]
         [InlineData(5, 0, 6)]
+        // ベクトル幅 8・16（AVX2・AVX-512）の端数と境界：4 の倍数だが 8 の倍数でない列、8 の倍数だが 16・32 の倍数でない列など
+        [InlineData(5, 33, 12)]
+        [InlineData(4, 64, 24)]
+        [InlineData(9, 40, 40)]
+        [InlineData(1, 17, 36)]
+        [InlineData(3, 9, 72)]
+        [InlineData(8, 257, 48)]
+        [InlineData(6, 20, 100)]
         public void SimdAndScalarMatchReference(int m, int k, int n)
         {
             var rng = new Xoshiro256((ulong)(m * 1000 + k * 10 + n));

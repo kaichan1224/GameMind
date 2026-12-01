@@ -8,11 +8,27 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Vector<float> の幅を変えて SIMD 経路を試す（x64）：既定（AVX2 なら 256 ビット = 8 要素）、
+        # 128 ビット（4 要素、ARM64 と同じ）、512 ビット（AVX-512 のある CPU なら 16 要素、なければ既定に戻る）、SIMD 無効（スカラー経路）
+        vector: [default, "128", "512", scalar]
+    name: test (vector ${{ matrix.vector }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Configure vector width
+        run: |
+          case "${{ matrix.vector }}" in
+            128|512) echo "DOTNET_MaxVectorTBitWidth=${{ matrix.vector }}" >> "$GITHUB_ENV" ;;
+            scalar) echo "DOTNET_EnableHWIntrinsic=0" >> "$GITHUB_ENV" ;;
+          esac
       - name: Test
         working-directory: dotnet
         run: dotnet test GameMind.sln -c Release
+      - name: Show Vector<float> width
+        working-directory: dotnet
+        run: dotnet test GameMind.sln -c Release --no-build --filter "FullyQualifiedName~ResMlp128x4LatencyNfr04" --logger "console;verbosity=detailed" | grep "Vector<float>.Count"

@@ -265,8 +265,16 @@ namespace GameMind.Tests.Neural
                 net.Forward(new Tape(false), x, null, scalarOut);
             }
             Assert.True(Gemm.UseSimd || !Gemm.IsSimdAvailable);
-            for (int i = 0; i < simdOut.Policy.Length; i++) Assert.Equal(simd[i], scalarOut.Policy.Data[i], 4);
-            for (int i = 0; i < simdOut.Value.Length; i++) Assert.Equal(simdOut.Value.Data[i], scalarOut.Value.Data[i], 4);
+            // 加算順序の違い（SIMD の幅・累積の分け方）による丸め差だけを許す。小数点以下の桁数で比べると、
+            // 0.133850008 と 0.133849993 のように丸めの境目をまたいだ値で落ちるので、相対誤差で比べる。
+            for (int i = 0; i < simdOut.Policy.Length; i++) AssertClose(simd[i], scalarOut.Policy.Data[i]);
+            for (int i = 0; i < simdOut.Value.Length; i++) AssertClose(simdOut.Value.Data[i], scalarOut.Value.Data[i]);
+        }
+
+        private static void AssertClose(float expected, float actual)
+        {
+            float tol = 1e-5f * (1f + Math.Abs(expected));
+            Assert.True(Math.Abs(expected - actual) <= tol, $"SIMD {expected:G9} vs scalar {actual:G9} (Vector<float>.Count = {System.Numerics.Vector<float>.Count})");
         }
 
         [Fact]
