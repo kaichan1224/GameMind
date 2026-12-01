@@ -109,15 +109,20 @@ namespace GameMind.Samples.Training
     // ------------------------------------------------------------------
 
     /// <summary>
-    /// 五目並べの観測（Spatial、n × n × 4）：自分の石・相手の石・直前の着手・盤内（すべて 1、端をネットに知らせる）。
+    /// 五目並べの観測（4 面）：自分の石・相手の石・直前の着手・盤内（すべて 1、端をネットに知らせる）。
+    /// spatial が真なら Spatial（n × n × 4、NHWC、ResNet 用）、偽なら面ごとに並べた Vector（4 × n × n、ResMLP 用）。
     /// </summary>
     public sealed class GomokuEncoder : IStateEncoder<GomokuState>
     {
+        private readonly bool spatial;
+
         /// <param name="boardSize">盤の一辺。</param>
-        public GomokuEncoder(int boardSize)
+        /// <param name="spatial">Spatial（NHWC）で出すか、面ごとの Vector で出すか。</param>
+        public GomokuEncoder(int boardSize, bool spatial = true)
         {
             BoardSize = boardSize;
-            Shape = EncoderShape.Spatial(4, boardSize, boardSize);
+            this.spatial = spatial;
+            Shape = spatial ? EncoderShape.Spatial(4, boardSize, boardSize) : EncoderShape.Vector(4 * boardSize * boardSize);
         }
 
         /// <summary>盤の一辺。</summary>
@@ -129,23 +134,25 @@ namespace GameMind.Samples.Training
         /// <inheritdoc />
         public int Encode(GomokuState state, int perspective, Span<float> destination)
         {
-            int n = BoardSize;
+            int n = BoardSize, cells = n * n;
+            // 点 cell・面 ch の位置：NHWC なら cell * 4 + ch、面ごとなら ch * cells + cell
+            int cs = spatial ? 4 : 1, ps = spatial ? 1 : cells;
             byte own = (byte)(perspective + 1);
             for (int r = 0; r < n; r++)
             {
                 for (int c = 0; c < n; c++)
                 {
-                    int o = (r * n + c) * 4;
+                    int o = (r * n + c) * cs;
                     byte v = state.Board[GomokuState.Index(r, c)];
                     if (v == own) destination[o] = 1f;
-                    else if (v == 1 || v == 2) destination[o + 1] = 1f;
-                    destination[o + 3] = 1f;
+                    else if (v == 1 || v == 2) destination[o + ps] = 1f;
+                    destination[o + 3 * ps] = 1f;
                 }
             }
             if (state.LastMove >= 0)
             {
                 int r = state.LastMove / GomokuState.Size, c = state.LastMove % GomokuState.Size;
-                destination[(r * n + c) * 4 + 2] = 1f;
+                destination[(r * n + c) * cs + 2 * ps] = 1f;
             }
             return 1;
         }
@@ -172,7 +179,8 @@ namespace GameMind.Samples.Training
 
     /// <summary>
     /// 五目並べの学習定義。設定 JSON の "boardSize"（5〜15、既定 9）で盤の大きさを変える（CPU で学習を現実的な時間に収めるため）。
-    /// 対称性は 8 通り、ネットは ResNet、探索は MCTS-Solver（五の点のヒント）を使う。比較用の純 MCTS はランダム・ロールアウト。
+    /// "network" で "resnet"（既定、畳み込み）か "resmlp"（全結合。CPU では数倍速い）を選び、"channels"・"blocks" で大きさを決める。
+    /// 対称性は 8 通り、探索は MCTS-Solver（五の点のヒント）を使う。比較用の純 MCTS はランダム・ロールアウト。
     /// </summary>
     public sealed class GomokuGame : GameDefinition<GomokuState, int>
     {
@@ -182,19 +190,27 @@ namespace GameMind.Samples.Training
         private GridSymmetry symmetry;
 
         /// <param name="boardSize">盤の一辺（5〜15）。</param>
-        public GomokuGame(int boardSize = 9)
+        /// <param name="network">"resnet" か "resmlp"。</param>
+        public GomokuGame(int boardSize = 9, string network = "resnet")
         {
-            SetSize(boardSize);
+            Setup(boardSize, network);
         }
 
-        private void SetSize(int n)
+        private void Setup(int n, string network)
         {
             if (n < 5 || n > GomokuState.Size) throw new ArgumentOutOfRangeException(nameof(n), "boardSize must be 5..15");
+            network = (network ?? "resnet").ToLowerInvariant();
+            if (network != "resnet" && network != "resmlp") throw new ArgumentException("network must be resnet or resmlp");
             BoardSize = n;
-            encoder = new GomokuEncoder(n);
+            Network = network;
+            bool spatial = network == "resnet";
+            encoder = new GomokuEncoder(n, spatial);
             space = new GomokuActionSpace(n);
-            symmetry = new GridSymmetry(4, n);
+            symmetry = new GridSymmetry(4, n, channelsLast: spatial);
         }
+
+        /// <summary>ネットの種類（"resnet" か "resmlp"）。</summary>
+        public string Network { get; private set; }
 
         /// <summary>盤の一辺。</summary>
         public int BoardSize { get; private set; }
@@ -209,7 +225,7 @@ namespace GameMind.Samples.Training
         public override string Name => "gomoku";
 
         /// <inheritdoc />
-        public override string SchemaVersion => "gomoku-" + BoardSize + "-v1";
+        public override string SchemaVersion => "gomoku-" + BoardSize + "-" + Network + "-v1";
 
         /// <inheritdoc />
         public override IGameRules<GomokuState, int> Rules => rules;
@@ -230,7 +246,8 @@ namespace GameMind.Samples.Training
         public override void Configure(JsonValue settings)
         {
             if (settings == null) return;
-            SetSize(settings.GetInt("boardSize", BoardSize));
+            Setup(settings.GetInt("boardSize", BoardSize), settings.GetString("network", Network));
+            if (Network == "resmlp" && settings.Get("channels") == null) Channels = 128;
             Channels = settings.GetInt("channels", Channels);
             Blocks = settings.GetInt("blocks", Blocks);
         }
@@ -239,7 +256,9 @@ namespace GameMind.Samples.Training
         public override GomokuState CreateInitialState(IRng rng) => GomokuState.Create(BoardSize);
 
         /// <inheritdoc />
-        public override NetworkConfig CreateNetworkConfig() => NetworkConfig.ResNet(encoder.Shape, space.Size, 2, Channels, Blocks);
+        public override NetworkConfig CreateNetworkConfig() => Network == "resnet"
+            ? NetworkConfig.ResNet(encoder.Shape, space.Size, 2, Channels, Blocks)
+            : NetworkConfig.ResMlp(encoder.Shape, space.Size, 2, Channels, Blocks);
 
         /// <inheritdoc />
         public override SearchConfig CreateSearchConfig() => new SearchConfig { UseSolver = true, GumbelSampledActions = 16 };
@@ -440,11 +459,12 @@ namespace GameMind.Samples.Training
             finish.Hp[finish.Unit(1, 0)] = 6;
             list.Add(new Scenario<BattleState>("finish", finish, 0, new[] { 1, 2 }, "瀕死の相手に外れない技（Breeze Dart / Glare Pulse）でとどめを刺す"));
 
-            // 回復：残り 1 ターン（時間切れは HP の割合で判定）。Craghorn（HP 30/120）は攻撃より Mend（最大 HP の 40%）のほうが割合を増やせる
+            // 回復：残り 1 ターン（時間切れは陣営の HP の割合で判定）。素早い Solwing（HP 40/95）の技は石の Craghorn に通りにくく
+            // （与える割合は最大でも約 7%）、Mend（最大 HP の 40%）の方が割合を大きく増やす。攻撃すると相手の Heavy Blow で倒される危険もある
             var heal = BattleRules.Create(
-                new[] { 3, 0, 2 }, new[] { new[] { 7, 6, 8, 11 }, new[] { 0, 1, 9, 10 }, new[] { 4, 5, 1, 9 } },
-                new[] { 1, 4, 5 }, new[] { new[] { 2, 3, 7, 11 }, new[] { 2, 3, 4, 10 }, new[] { 0, 1, 7, 9 } });
-            heal.Hp[heal.Unit(0, 0)] = 30;
+                new[] { 0, 2, 1 }, new[] { new[] { 1, 0, 8, 10 }, new[] { 4, 5, 1, 9 }, new[] { 2, 3, 7, 11 } },
+                new[] { 3, 4, 5 }, new[] { new[] { 3, 11, 9, 10 }, new[] { 2, 3, 4, 10 }, new[] { 0, 1, 7, 9 } });
+            heal.Hp[heal.Unit(0, 0)] = 40;
             heal.Turn = BattleRules.MaxTurns - 1;
             list.Add(new Scenario<BattleState>("heal", heal, 0, new[] { 2 }, "最後のターンに HP の少ないユニットを回復して判定勝ちを狙う"));
             return list;

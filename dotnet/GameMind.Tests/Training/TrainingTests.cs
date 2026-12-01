@@ -175,6 +175,34 @@ namespace GameMind.Tests.Training
             }
         }
 
+        /// <summary>学習ステップ（ミニバッチ作成・対称性・順伝播・逆伝播・クリップ・AdamW・EMA）は定常状態で割り当てなし。</summary>
+        [Fact]
+        public void TrainStepDoesNotAllocateInSteadyState()
+        {
+            var game = new TicTacToeGame();
+            var data = OracleBuffer(game);
+            var cfg = NetworkConfig.ResMlp(game.Encoder.Shape, 9, 2, 32, 2);
+            TrainingHeads.AddTo<TicTacToeState>(cfg, null);
+            var net = Network.Create(cfg, 2);
+            var withAux = new ReplayBuffer(data.Count, 18, 9, 2, TrainingHeads.From(cfg).AuxSize);
+            for (int i = 0; i < data.Count; i++)
+            {
+                int slot = withAux.Add();
+                data.InputSpan(i).CopyTo(withAux.InputSpan(slot));
+                data.PolicySpan(i).CopyTo(withAux.PolicySpan(slot));
+                data.MaskSpan(i).CopyTo(withAux.MaskSpan(slot));
+                data.ZSpan(i).CopyTo(withAux.ZSpan(slot));
+                withAux.AuxSpan(slot)[i % 9] = 1f;
+                withAux.HasOpponentPolicy(slot) = true;
+            }
+            var trainer = new NetworkTrainer(net, new TrainerConfig { BatchSize = 32 }, game.Symmetry);
+            var rng = new Xoshiro256(3);
+            for (int i = 0; i < 5; i++) trainer.TrainStep(withAux, rng);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 50; i++) trainer.TrainStep(withAux, rng);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
         // ------------------------------------------------------------------
         // Policy Target Pruning・温度
         // ------------------------------------------------------------------
@@ -722,6 +750,23 @@ namespace GameMind.Tests.Training
             game.Encoder.Encode(s, 1, c);
             Assert.NotEqual(a, c);
             Assert.Equal(3, game.CreateScenarios().Count);
+        }
+
+        /// <summary>
+        /// 意図のある行動の場面集が正しく作られている：十分に深い純 MCTS（ロールアウト 4,000 回）なら期待どおりの行動を選ぶ。
+        /// 学習済みモデルの確認（CLI の arena --scenarios）の前提。
+        /// </summary>
+        [Fact]
+        public void BattleScenariosAreSolvedByDeepSearch()
+        {
+            var game = new BattleGame();
+            foreach (var sc in game.CreateScenarios())
+            {
+                var agent = new MctsAgent<BattleState, int>(game.Rules, game.CreateBaselineEvaluator(), new SearchConfig { Budget = SearchBudget.Simulations(4000) });
+                var r = agent.Search(game.Rules.Clone(sc.State), sc.Player, 12345);
+                output.WriteLine($"{sc.Name}: chose {r.BestAction}, expected {string.Join(",", sc.ExpectedActions)}");
+                Assert.Contains(r.BestAction, sc.ExpectedActions);
+            }
         }
     }
 }

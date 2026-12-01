@@ -1,0 +1,34 @@
+{
+  "seed": "1",
+  "gamesPerIteration": 64,
+  "replayCapacity": 40000,
+  "minReplaySamples": 1000,
+  "sampleReuse": 4,
+  "opponentPolicyWeight": 0.15,
+  "selfPlay": {
+    "fullSimulations": 128,
+    "fastSimulations": 32,
+    "fullSearchProbability": 0.5,
+    "useGumbel": false,
+    "initialTemperature": 1.0,
+    "finalTemperature": 1.0,
+    "temperatureHalfLife": 0,
+    "threads": 8
+  },
+  "trainer": {
+    "batchSize": 128,
+    "learningRate": 0.001,
+    "minLearningRate": 0.0003,
+    "warmupSteps": 100,
+    "emaDecay": 0.98,
+    "valueQWeight": 0.3,
+    "useSymmetry": false
+  },
+  "league": {
+    "selfPlayFraction": 0.6,
+    "maxEntries": 6,
+    "snapshotInterval": 5,
+    "weighting": "Hard",
+    "variantWeighting": "Hard"
+  }
+}

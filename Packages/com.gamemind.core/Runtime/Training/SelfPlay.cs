@@ -60,8 +60,12 @@ namespace GameMind.Training
         /// <summary>本格的な探索を行う確率。1 なら Playout Cap Randomization を使わず全手を記録する。</summary>
         public float FullSearchProbability { get; set; } = 0.25f;
 
-        /// <summary>Gumbel 探索を使い、改善方策を方策教師にする（false なら PUCT の訪問分布）。</summary>
-        public bool UseGumbel { get; set; } = true;
+        /// <summary>
+        /// Gumbel 探索を使い、改善方策を方策教師にする（false なら PUCT の訪問分布に Forced Playouts ＋ Policy Target Pruning）。
+        /// 既定は false：三目並べ・五目並べの比較で、PUCT（Dirichlet ノイズと訪問分布からの温度サンプリング）の方が対局の多様性が高く、
+        /// 同じ計算量で方策がよく収束した（docs/progress/M4.md）。探索回数を極端に減らすときは Gumbel が有利。
+        /// </summary>
+        public bool UseGumbel { get; set; }
 
         /// <summary>Gumbel でサンプリングする候補手の数。</summary>
         public int GumbelSampledActions { get; set; } = 16;
