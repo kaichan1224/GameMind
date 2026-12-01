@@ -239,18 +239,39 @@ namespace GameMind.Cli
                 }
                 var ev = model.Batched ?? model.Factory();
                 var agent = new MctsAgent<TState, TAction>(game.Rules, ev, model.Search.Clone());
-                int ok = 0;
+                int okSearch = 0, okPolicy = 0;
+                var ctx = new EvaluationContext<TAction>(game.Rules.PlayerCount);
                 foreach (var sc in list)
                 {
+                    // ネットの方策だけ（探索なし）：その場面のプレイヤーの合法手の事前確率
+                    string policyText = "";
+                    if (model.Batched != null)
+                    {
+                        ctx.Reset();
+                        var legal = ctx.AddActivePlayer(sc.Player);
+                        game.Rules.GetLegalActions(sc.State, sc.Player, legal);
+                        ctx.PrepareSlot(0);
+                        ev.Evaluate(game.Rules.Clone(sc.State), ctx, new Xoshiro256(1));
+                        var pri = ctx.Priors(0);
+                        int best = 0;
+                        for (int i = 1; i < legal.Count; i++) if (pri[i] > pri[best]) best = i;
+                        int pIdx = game.ActionSpace.ToIndex(legal[best]);
+                        bool pOk = Array.IndexOf(sc.ExpectedActions, pIdx) >= 0;
+                        if (pOk) okPolicy++;
+                        var parts = new List<string>();
+                        for (int i = 0; i < legal.Count; i++) parts.Add($"{game.ActionSpace.ToIndex(legal[i])}:{pri[i]:0.00}");
+                        policyText = $"      policy {(pOk ? "ok" : "NG")} → {pIdx}  [{string.Join(", ", parts)}]";
+                    }
                     var r = agent.Search(game.Rules.Clone(sc.State), sc.Player, 12345);
                     int chosen = game.ActionSpace.ToIndex(r.BestAction);
                     bool pass = Array.IndexOf(sc.ExpectedActions, chosen) >= 0;
-                    if (pass) ok++;
-                    var dist = string.Join(", ", r.Actions.OrderByDescending(x => x.Visits).Select(x => $"{game.ActionSpace.ToIndex(x.Action)}:{x.Visits}({x.MeanValue:+0.00;-0.00})"));
-                    Console.WriteLine($"[{(pass ? "ok" : "NG")}] {sc.Name}: chose {chosen}, expected {{{string.Join(",", sc.ExpectedActions)}}} — {sc.Description}");
-                    Console.WriteLine($"      visits {dist}");
+                    if (pass) okSearch++;
+                    var dist = string.Join(", ", r.Actions.OrderByDescending(x => x.Visits).Select(x => $"{game.ActionSpace.ToIndex(x.Action)}:{x.Visits}/{x.ImprovedPolicy:0.00}({x.MeanValue:+0.00;-0.00})"));
+                    Console.WriteLine($"[{(pass ? "ok" : "NG")}] {sc.Name}: search chose {chosen}, expected {{{string.Join(",", sc.ExpectedActions)}}} — {sc.Description}");
+                    Console.WriteLine($"      search action:visits/policy(value) {dist}");
+                    if (policyText.Length > 0) Console.WriteLine(policyText);
                 }
-                Console.WriteLine($"scenarios: {ok}/{list.Count} as intended ({model.Name})");
+                Console.WriteLine($"scenarios ({model.Name}): search {okSearch}/{list.Count}" + (model.Batched != null ? $", network policy alone {okPolicy}/{list.Count}" : ""));
             }
         }
     }

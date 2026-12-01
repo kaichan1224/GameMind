@@ -7,10 +7,10 @@
   "reanalyseFraction": 0,
   "opponentPolicyWeight": 0.15,
   "selfPlay": {
-    "fullSimulations": 160,
-    "fastSimulations": 32,
+    "fullSimulations": 64,
+    "fastSimulations": 16,
     "fullSearchProbability": 0.25,
-    "useGumbel": false,
+    "useGumbel": true,
     "dirichletFraction": 0.25,
     "dirichletTotalAlpha": 10.83,
     "forcedPlayoutsK": 2,

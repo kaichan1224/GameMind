@@ -175,34 +175,6 @@ namespace GameMind.Tests.Training
             }
         }
 
-        /// <summary>学習ステップ（ミニバッチ作成・対称性・順伝播・逆伝播・クリップ・AdamW・EMA）は定常状態で割り当てなし。</summary>
-        [Fact]
-        public void TrainStepDoesNotAllocateInSteadyState()
-        {
-            var game = new TicTacToeGame();
-            var data = OracleBuffer(game);
-            var cfg = NetworkConfig.ResMlp(game.Encoder.Shape, 9, 2, 32, 2);
-            TrainingHeads.AddTo<TicTacToeState>(cfg, null);
-            var net = Network.Create(cfg, 2);
-            var withAux = new ReplayBuffer(data.Count, 18, 9, 2, TrainingHeads.From(cfg).AuxSize);
-            for (int i = 0; i < data.Count; i++)
-            {
-                int slot = withAux.Add();
-                data.InputSpan(i).CopyTo(withAux.InputSpan(slot));
-                data.PolicySpan(i).CopyTo(withAux.PolicySpan(slot));
-                data.MaskSpan(i).CopyTo(withAux.MaskSpan(slot));
-                data.ZSpan(i).CopyTo(withAux.ZSpan(slot));
-                withAux.AuxSpan(slot)[i % 9] = 1f;
-                withAux.HasOpponentPolicy(slot) = true;
-            }
-            var trainer = new NetworkTrainer(net, new TrainerConfig { BatchSize = 32 }, game.Symmetry);
-            var rng = new Xoshiro256(3);
-            for (int i = 0; i < 5; i++) trainer.TrainStep(withAux, rng);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 50; i++) trainer.TrainStep(withAux, rng);
-            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
-        }
-
         // ------------------------------------------------------------------
         // Policy Target Pruning・温度
         // ------------------------------------------------------------------
@@ -227,6 +199,28 @@ namespace GameMind.Tests.Training
             Span<float> w = stackalloc float[] { 50, 45 };
             GameRunner<TicTacToeState, int>.PruneVisits(close, w, 0, 95, 2f, 1.25f);
             Assert.True(w[1] >= 44f, "close move kept " + w[1]);
+        }
+
+        /// <summary>
+        /// MCTS-Solver で勝ちが証明された手があれば、訪問回数に関係なくそれだけを教師にする（証明で探索が早く止まるため）。
+        /// </summary>
+        [Fact]
+        public void PolicyTargetFollowsSolverProofs()
+        {
+            var game = new GomokuGame(9);
+            var s = GomokuState.Create(9);
+            // 黒の四 (4,2)〜(4,5)、白は離れた場所。黒の手番
+            int[] black = { GomokuState.Index(4, 2), GomokuState.Index(4, 3), GomokuState.Index(4, 4), GomokuState.Index(4, 5) };
+            int[] white = { GomokuState.Index(0, 0), GomokuState.Index(0, 8), GomokuState.Index(8, 0), GomokuState.Index(8, 8) };
+            for (int i = 0; i < 4; i++) { s.PutStone(black[i], 0); s.PutStone(white[i], 1); }
+            var cfg = game.CreateSearchConfig();
+            cfg.Budget = SearchBudget.Simulations(64);
+            var agent = new MctsAgent<GomokuState, int>(game.Rules, new UniformEvaluator<GomokuState, int>(game.Rules), cfg);
+            var r = agent.Search(s, 0, 1);
+            var target = new float[game.ActionSpace.Size];
+            GameRunner<GomokuState, int>.PolicyTarget(r, game.ActionSpace, false, true, 2f, 1.25f, target);
+            float onWins = target[game.ActionSpace.ToIndex(GomokuState.Index(4, 1))] + target[game.ActionSpace.ToIndex(GomokuState.Index(4, 6))];
+            Assert.Equal(1f, onWins, 4);
         }
 
         [Fact]
@@ -768,5 +762,39 @@ namespace GameMind.Tests.Training
                 Assert.Contains(r.BestAction, sc.ExpectedActions);
             }
         }
+    }
+
+    /// <summary>割り当てを測るテスト（他のテストと並列に走らせない）。</summary>
+    [Collection(TimingCollection.Name)]
+    public class TrainingAllocationTests
+    {
+        /// <summary>学習ステップ（ミニバッチ作成・対称性・順伝播・逆伝播・クリップ・AdamW・EMA）は定常状態で割り当てなし。</summary>
+        [Fact]
+        public void TrainStepDoesNotAllocateInSteadyState()
+        {
+            var game = new TicTacToeGame();
+            var data = TrainingComponentTests.OracleBuffer(game);
+            var cfg = NetworkConfig.ResMlp(game.Encoder.Shape, 9, 2, 32, 2);
+            TrainingHeads.AddTo<TicTacToeState>(cfg, null);
+            var net = Network.Create(cfg, 2);
+            var withAux = new ReplayBuffer(data.Count, 18, 9, 2, TrainingHeads.From(cfg).AuxSize);
+            for (int i = 0; i < data.Count; i++)
+            {
+                int slot = withAux.Add();
+                data.InputSpan(i).CopyTo(withAux.InputSpan(slot));
+                data.PolicySpan(i).CopyTo(withAux.PolicySpan(slot));
+                data.MaskSpan(i).CopyTo(withAux.MaskSpan(slot));
+                data.ZSpan(i).CopyTo(withAux.ZSpan(slot));
+                withAux.AuxSpan(slot)[i % 9] = 1f;
+                withAux.HasOpponentPolicy(slot) = true;
+            }
+            var trainer = new NetworkTrainer(net, new TrainerConfig { BatchSize = 32 }, game.Symmetry);
+            var rng = new Xoshiro256(3);
+            for (int i = 0; i < 200; i++) trainer.TrainStep(withAux, rng); // 段階的コンパイルが落ち着くまで
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 50; i++) trainer.TrainStep(withAux, rng);
+            Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+
     }
 }

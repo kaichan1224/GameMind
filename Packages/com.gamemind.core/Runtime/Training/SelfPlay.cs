@@ -62,10 +62,10 @@ namespace GameMind.Training
 
         /// <summary>
         /// Gumbel 探索を使い、改善方策を方策教師にする（false なら PUCT の訪問分布に Forced Playouts ＋ Policy Target Pruning）。
-        /// 既定は false：三目並べ・五目並べの比較で、PUCT（Dirichlet ノイズと訪問分布からの温度サンプリング）の方が対局の多様性が高く、
-        /// 同じ計算量で方策がよく収束した（docs/progress/M4.md）。探索回数を極端に減らすときは Gumbel が有利。
+        /// 既定は true：9×9 五目並べで同じ 15 分の学習を比べると、Gumbel（64 / 16 回）が PUCT（160 / 32 回）に 74.5% で勝った。
+        /// 三目並べのように小さく引き分けの多いゲームでは PUCT（Dirichlet と訪問分布からの温度サンプリング）の方が局面が多様で収束が速かった（docs/progress/M4.md）。
         /// </summary>
-        public bool UseGumbel { get; set; }
+        public bool UseGumbel { get; set; } = true;
 
         /// <summary>Gumbel でサンプリングする候補手の数。</summary>
         public int GumbelSampledActions { get; set; } = 16;
@@ -387,13 +387,31 @@ namespace GameMind.Training
             var actions = result.Actions;
             int n = actions.Count;
             if (n == 0) return;
+            // MCTS-Solver の証明を優先する：勝ちが証明された手があればそれだけを教師にする。
+            // （証明でルートの探索が早く止まると訪問回数が証明を反映しないため。負けが証明された手は下で除く）
+            int wins = 0, losses = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (actions[i].Proof == ProofStatus.Win) wins++;
+                else if (actions[i].Proof == ProofStatus.Loss) losses++;
+            }
+            if (wins > 0)
+            {
+                for (int i = 0; i < n; i++) if (actions[i].Proof == ProofStatus.Win) dest[space.ToIndex(actions[i].Action)] += 1f / wins;
+                return;
+            }
+            bool dropLosses = losses > 0 && losses < n;
             float sum = 0f;
             if (useImproved)
             {
-                for (int i = 0; i < n; i++) sum += actions[i].ImprovedPolicy;
+                for (int i = 0; i < n; i++) if (!(dropLosses && actions[i].Proof == ProofStatus.Loss)) sum += actions[i].ImprovedPolicy;
                 if (sum > 0f)
                 {
-                    for (int i = 0; i < n; i++) dest[space.ToIndex(actions[i].Action)] += actions[i].ImprovedPolicy / sum;
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (dropLosses && actions[i].Proof == ProofStatus.Loss) continue;
+                        dest[space.ToIndex(actions[i].Action)] += actions[i].ImprovedPolicy / sum;
+                    }
                     return;
                 }
             }
@@ -401,13 +419,18 @@ namespace GameMind.Training
             int total = 0, best = 0;
             for (int i = 0; i < n; i++)
             {
-                visits[i] = actions[i].Visits;
+                visits[i] = dropLosses && actions[i].Proof == ProofStatus.Loss ? 0 : actions[i].Visits;
                 total += actions[i].Visits;
-                if (actions[i].Visits > actions[best].Visits) best = i;
+                if (visits[i] > visits[best]) best = i;
             }
-            if (total == 0)
+            if (total == 0 || visits[best] <= 0f)
             {
-                for (int i = 0; i < n; i++) dest[space.ToIndex(actions[i].Action)] += 1f / n;
+                int m = dropLosses ? n - losses : n;
+                for (int i = 0; i < n; i++)
+                {
+                    if (dropLosses && actions[i].Proof == ProofStatus.Loss) continue;
+                    dest[space.ToIndex(actions[i].Action)] += 1f / m;
+                }
                 return;
             }
             if (pruning && forcedK > 0f) PruneVisits(actions, visits, best, total, forcedK, cPuct);
