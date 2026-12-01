@@ -183,16 +183,17 @@ namespace GameMind.Tests.Neural
         [Fact]
         public void BatchingQueueGroupsRequestsFromThreads()
         {
+            // 決定的な検証：4 スレッド × 各 10 件、まとめる件数 4、待ち時間は事実上無限。
+            // 各スレッドは自分の要求が終わるまで次を出せないので、どのバッチもちょうど各スレッド 1 件ずつの 4 件になり、
+            // 推論はちょうど 10 回。結果は 1 件ずつの評価と一致し、取りこぼしもない（取りこぼせばスレッドが戻らない）。
             var rules = new TicTacToeRules();
             var net = Network.Create(NetworkConfig.ResMlp(EncoderShape.Vector(18), 9, 2, 16, 1), 4);
             var reference = new NeuralEvaluator<TicTacToeState, int>(net, new TicTacToeVectorEncoder(), new CellActionSpace());
             var inner = new NeuralEvaluator<TicTacToeState, int>(net, new TicTacToeVectorEncoder(), new CellActionSpace(), maxBatchSize: 4);
-            var queue = new BatchingEvaluator<TicTacToeState, int>(inner, 4, maxWaitMilliseconds: 50);
-            var states = TrainingTests.RandomPositions(40, 3).ToArray();
+            const int workers = 4, perWorker = 10;
+            var queue = new BatchingEvaluator<TicTacToeState, int>(inner, workers, maxWaitMilliseconds: 60_000);
+            var states = TrainingTests.RandomPositions(workers * perWorker, 3).ToArray();
             var results = new float[states.Length];
-            // Parallel.For はコアが少ないと同時に走らないことがあるので、4 本のスレッドを明示的に立てて足並みをそろえる
-            const int workers = 4;
-            var barrier = new System.Threading.Barrier(workers);
             var threads = new System.Threading.Thread[workers];
             for (int t = 0; t < workers; t++)
             {
@@ -203,21 +204,21 @@ namespace GameMind.Tests.Neural
                     for (int i = w; i < states.Length; i += workers)
                     {
                         var ctx = Prepare(rules, states[i]);
-                        barrier.SignalAndWait();
                         queue.Evaluate(states[i], ctx, rng);
                         results[i] = ctx.Values[0];
                     }
                 });
+                threads[t].IsBackground = true;
                 threads[t].Start();
             }
-            foreach (var th in threads) th.Join();
+            foreach (var th in threads) Assert.True(th.Join(30_000), "a worker did not finish (lost request)");
             for (int i = 0; i < states.Length; i++)
             {
                 var ctx = Prepare(rules, states[i]);
                 reference.Evaluate(states[i], ctx, new Xoshiro256(1));
                 Assert.Equal(ctx.Values[0], results[i], 5);
             }
-            Assert.True(queue.BatchCount < states.Length, $"{queue.BatchCount} batches for {states.Length} requests");
+            Assert.Equal(perWorker, queue.BatchCount);
         }
 
         [Fact]

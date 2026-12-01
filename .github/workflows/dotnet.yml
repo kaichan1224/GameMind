@@ -28,7 +28,9 @@ jobs:
           esac
       - name: Test
         working-directory: dotnet
-        run: dotnet test GameMind.sln -c Release
-      - name: Show Vector<float> width
+        # 速度・スケーリングを判定する計測テスト（Category=Perf）は共有ランナーでぶれるので除外する
+        run: dotnet test GameMind.sln -c Release --filter "Category!=Perf"
+      - name: Show Vector<float> width (informational)
         working-directory: dotnet
+        continue-on-error: true
         run: dotnet test GameMind.sln -c Release --no-build --filter "FullyQualifiedName~ResMlp128x4LatencyNfr04" --logger "console;verbosity=detailed" | grep "Vector<float>.Count"
