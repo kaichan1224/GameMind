@@ -179,5 +179,48 @@ namespace GameMind.Tests.Neural
                 Assert.True(ctx.Values[s.Turn] > 0.5f);
             }
         }
+
+        [Fact]
+        public void BatchingQueueGroupsRequestsFromThreads()
+        {
+            var rules = new TicTacToeRules();
+            var net = Network.Create(NetworkConfig.ResMlp(EncoderShape.Vector(18), 9, 2, 16, 1), 4);
+            var reference = new NeuralEvaluator<TicTacToeState, int>(net, new TicTacToeVectorEncoder(), new CellActionSpace());
+            var inner = new NeuralEvaluator<TicTacToeState, int>(net, new TicTacToeVectorEncoder(), new CellActionSpace(), maxBatchSize: 4);
+            var queue = new BatchingEvaluator<TicTacToeState, int>(inner, 4, maxWaitMilliseconds: 50);
+            var states = TrainingTests.RandomPositions(40, 3).ToArray();
+            var results = new float[states.Length];
+            System.Threading.Tasks.Parallel.For(0, 4, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 }, w =>
+            {
+                var rng = new Xoshiro256((ulong)w);
+                for (int i = w; i < states.Length; i += 4)
+                {
+                    var ctx = Prepare(rules, states[i]);
+                    queue.Evaluate(states[i], ctx, rng);
+                    results[i] = ctx.Values[0];
+                }
+            });
+            for (int i = 0; i < states.Length; i++)
+            {
+                var ctx = Prepare(rules, states[i]);
+                reference.Evaluate(states[i], ctx, new Xoshiro256(1));
+                Assert.Equal(ctx.Values[0], results[i], 5);
+            }
+            Assert.True(queue.BatchCount < states.Length, $"{queue.BatchCount} batches for {states.Length} requests");
+        }
+
+        [Fact]
+        public void BatchingQueueFlushesOnTimeout()
+        {
+            var rules = new TicTacToeRules();
+            var net = Network.Create(NetworkConfig.ResMlp(EncoderShape.Vector(18), 9, 2, 8, 1), 4);
+            var inner = new NeuralEvaluator<TicTacToeState, int>(net, new TicTacToeVectorEncoder(), new CellActionSpace(), maxBatchSize: 8);
+            var queue = new BatchingEvaluator<TicTacToeState, int>(inner, 8, maxWaitMilliseconds: 1);
+            var s = TicTacToeState.Parse("X........");
+            var ctx = Prepare(rules, s);
+            queue.Evaluate(s, ctx, new Xoshiro256(1)); // 1 件だけでも時間切れで推論される
+            Assert.True(ctx.PriorsWritten);
+            Assert.Equal(1, queue.BatchCount);
+        }
     }
 }
