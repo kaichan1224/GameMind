@@ -198,7 +198,9 @@ namespace GameMind.Tests.Search
                 new SearchConfig { Budget = SearchBudget.Simulations(2000), MaxNodes = 1 << 16 });
             Assert.Equal(2, tree.Search(TicTacToeState.Parse("XX.OO...."), 0, 1).BestAction);
             Assert.Equal(2, tree.Search(TicTacToeState.Parse("XX..O...."), 1, 1).BestAction);
-            // 自己対戦は引き分け
+            // 自己対戦は引き分け。ツリー並列はスレッドの順序で読みが変わるので、逐次版の自己対戦テスト（3,000 回）より多めに読ませる
+            // （2,000 回では 8 回に 1 回ほど悪手が出て、CI で不安定だった）
+            tree.Config.Budget = SearchBudget.Simulations(6000);
             for (int g = 0; g < 3; g++)
             {
                 var s = new TicTacToeState();
