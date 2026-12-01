@@ -107,7 +107,7 @@ namespace GameMind.Neural
                 tokenCounts[r] = encoder.Encode(states[rowContext[r]], perspective, new Span<float>(input.Data, r * inputSize, inputSize));
             }
             tape.Reset();
-            var batch = tape.Reshape(input, rows, inputSize);
+            var batch = tape.TakeRows(input, rows);
             network.Forward(tape, batch, network.Config.Kind == NetworkKind.Transformer ? tokenCounts : null, output);
 
             var config = network.Config;

@@ -84,6 +84,17 @@ namespace GameMind.Neural
         public Tensor Reshape(Tensor source, int d0, int d1, int d2, int d3) => View(source, 4, d0, d1, d2, d3);
 
         /// <summary>
+        /// source の先頭 rows 個のサンプル（最初の次元）だけを指すビューを返す。値と勾配の配列を共有する。
+        /// 最大バッチで確保した入力バッファの一部だけを推論に使うときなどに使う。
+        /// </summary>
+        public Tensor TakeRows(Tensor source, int rows)
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            if (rows < 0 || rows > source.Dim(0)) throw new ArgumentOutOfRangeException(nameof(rows));
+            return View(source, source.Rank, rows, source.Dim(1), source.Dim(2), source.Dim(3), allowPrefix: true);
+        }
+
+        /// <summary>
         /// 長さ n の int 配列を借りる（トークン数などの受け渡し用。容量は n 以上）。
         /// </summary>
         public int[] RentInts(int n)
@@ -159,7 +170,7 @@ namespace GameMind.Neural
             return t;
         }
 
-        private Tensor View(Tensor source, int rank, int a, int b, int c, int d)
+        private Tensor View(Tensor source, int rank, int a, int b, int c, int d, bool allowPrefix = false)
         {
             if (source == null) throw new ArgumentNullException(nameof(source));
             Tensor v;
@@ -171,7 +182,7 @@ namespace GameMind.Neural
             }
             viewCursor++;
             v.SetShape(rank, a, b, c, d);
-            if (v.Length != source.Length)
+            if (allowPrefix ? v.Length > source.Length : v.Length != source.Length)
                 throw new ArgumentException("reshape " + source.ShapeString() + " -> " + v.ShapeString() + " changes the element count.");
             v.Data = source.Data;
             v.Grad = source.Grad;
