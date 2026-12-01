@@ -18,6 +18,10 @@
 </p>
 
 <p align="center">
+  <a href="https://kaichan1224.github.io/GameMind/"><b>▶ Play the samples in your browser</b></a>
+</p>
+
+<p align="center">
   <a href="README.ja.md">日本語</a> ·
   <a href="docs/guide/README.md">Guide</a> ·
   <a href="docs/api/README.md">API reference</a> ·
@@ -27,7 +31,7 @@
 
 <p align="center">
   <img src="docs/assets/gomoku-hint.png" width="720" alt="The Gomoku sample running in a browser (WebGL): the hint marks the move that blocks the opponent with 99% of the search">
-  <br><sub>The Gomoku sample running in a browser (Unity WebGL / IL2CPP). It uses a model trained by self-play with the GameMind CLI. The green circle is a hint: 99% of the search went to the move that blocks the opponent. The panel on the right explains why.</sub>
+  <br><sub><a href="https://kaichan1224.github.io/GameMind/?scene=Gomoku">Play it here</a>. The Gomoku sample running in a browser (Unity WebGL / IL2CPP). It uses a model trained by self-play with the GameMind CLI. The green circle is a hint: 99% of the search went to the move that blocks the opponent. The panel on the right explains why.</sub>
 </p>
 
 ---
@@ -144,7 +148,12 @@ gamemind explain --rules MyGame.Training.dll --model runs/v1/model.gmm --moves 4
 
 ## Samples
 
-Import from Package Manager → GameMind → *Samples*. Each sample keeps its game logic in a Unity-independent assembly; the .NET tests and the CLI use the same source.
+**Try them in your browser** (Unity WebGL, about 10 MB; switch samples with the buttons at the bottom right):
+[Gomoku](https://kaichan1224.github.io/GameMind/?scene=Gomoku) ·
+[Command Battle](https://kaichan1224.github.io/GameMind/?scene=CommandBattle) ·
+[Leduc Poker](https://kaichan1224.github.io/GameMind/?scene=Poker)
+
+To use them in your own project, import from Package Manager → GameMind → *Samples*. Each sample keeps its game logic in a Unity-independent assembly; the .NET tests and the CLI use the same source.
 
 | Sample | What it shows |
 | --- | --- |
