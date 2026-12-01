@@ -1,0 +1,517 @@
+using System;
+using System.Globalization;
+using System.Text;
+
+namespace GameMind.Explainability
+{
+    /// <summary>行動の表示名をゲーム側から差し込む口（例：スロット番号 → 「炎魔法」、マス → 「H8」）。</summary>
+    public interface IActionNamer<TAction>
+    {
+        /// <summary>player が選ぶ行動 action の表示名。</summary>
+        string Name(TAction action, int player);
+    }
+
+    /// <summary>プレイヤー（席）の表示名をゲーム側から差し込む口。</summary>
+    public interface IPlayerNamer
+    {
+        /// <summary>席 player の表示名。</summary>
+        string Name(int player);
+    }
+
+    /// <summary>説明（構造化データ）を文章にする。言語や文体ごとに実装を差し替える。</summary>
+    public interface IExplanationFormatter<TAction>
+    {
+        /// <summary>探索の説明（階層 1）を文章にする。</summary>
+        string Format(Explanation<TAction> explanation);
+
+        /// <summary>反実仮想の 1 件を文章にする。</summary>
+        string Format(CounterfactualResult<TAction> result);
+
+        /// <summary>複数の仮定をまとめた反実仮想を文章にする。</summary>
+        string Format(CounterfactualReport<TAction> report);
+    }
+
+    /// <summary><see cref="IActionNamer{TAction}"/> の作成補助。</summary>
+    public static class ActionNamer
+    {
+        /// <summary>関数から作る。</summary>
+        public static IActionNamer<TAction> From<TAction>(Func<TAction, int, string> name) => new FuncNamer<TAction>(name);
+
+        /// <summary>ToString をそのまま使う。</summary>
+        public static IActionNamer<TAction> Default<TAction>() => DefaultNamer<TAction>.Instance;
+
+        private sealed class FuncNamer<TAction> : IActionNamer<TAction>
+        {
+            private readonly Func<TAction, int, string> name;
+
+            public FuncNamer(Func<TAction, int, string> name)
+            {
+                this.name = name ?? throw new ArgumentNullException(nameof(name));
+            }
+
+            public string Name(TAction action, int player) => name(action, player);
+        }
+
+        private sealed class DefaultNamer<TAction> : IActionNamer<TAction>
+        {
+            public static readonly DefaultNamer<TAction> Instance = new DefaultNamer<TAction>();
+
+            public string Name(TAction action, int player) => action == null ? "null" : action.ToString();
+        }
+    }
+
+    /// <summary><see cref="IPlayerNamer"/> の作成補助。</summary>
+    public static class PlayerNamer
+    {
+        /// <summary>名前の配列から作る（範囲外は番号）。</summary>
+        public static IPlayerNamer From(params string[] names) => new ArrayNamer(names);
+
+        private sealed class ArrayNamer : IPlayerNamer
+        {
+            private readonly string[] names;
+
+            public ArrayNamer(string[] names)
+            {
+                this.names = names ?? throw new ArgumentNullException(nameof(names));
+            }
+
+            public string Name(int player) => player >= 0 && player < names.Length ? names[player] : "P" + player;
+        }
+    }
+
+    /// <summary>
+    /// 文章化の共通部分：行動名・プレイヤー名の差し込みと、数値の丸め。
+    /// 勝率は整数の百分率（「68%」）、勝率の差はポイント（「18pt」）で書き、0.5pt 未満の差は「ほぼ互角」として扱う。
+    /// </summary>
+    public abstract class ExplanationFormatterBase<TAction> : IExplanationFormatter<TAction>
+    {
+        /// <param name="actionNamer">行動の表示名（null なら ToString）。</param>
+        /// <param name="playerNamer">プレイヤーの表示名（null なら言語ごとの既定：2 人なら「相手」など）。</param>
+        protected ExplanationFormatterBase(IActionNamer<TAction> actionNamer, IPlayerNamer playerNamer)
+        {
+            ActionNamer = actionNamer ?? Explainability.ActionNamer.Default<TAction>();
+            PlayerNamer = playerNamer;
+        }
+
+        /// <summary>行動の表示名。</summary>
+        public IActionNamer<TAction> ActionNamer { get; }
+
+        /// <summary>プレイヤーの表示名（null 可）。</summary>
+        public IPlayerNamer PlayerNamer { get; }
+
+        /// <summary>この差（勝率の差の絶対値）未満は「ほぼ互角」とみなす。</summary>
+        public float NegligibleGap { get; set; } = 0.005f;
+
+        /// <summary>想定進行を文章に含めるか。</summary>
+        public bool IncludePrincipalVariation { get; set; } = true;
+
+        /// <summary>改善方策（Gumbel）の値を文章に含めるか。</summary>
+        public bool IncludeImprovedPolicy { get; set; } = true;
+
+        public abstract string Format(Explanation<TAction> explanation);
+
+        public abstract string Format(CounterfactualResult<TAction> result);
+
+        public virtual string Format(CounterfactualReport<TAction> report)
+        {
+            if (report == null) throw new ArgumentNullException(nameof(report));
+            var sb = new StringBuilder();
+            for (int i = 0; i < report.Results.Count; i++)
+            {
+                if (sb.Length > 0) sb.Append(SentenceSeparator);
+                sb.Append(Format(report.Results[i]));
+            }
+            string summary = Summary(report);
+            if (summary.Length > 0)
+            {
+                if (sb.Length > 0) sb.Append(SentenceSeparator);
+                sb.Append(summary);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>文の区切り（日本語は空文字列、英語は空白）。</summary>
+        protected abstract string SentenceSeparator { get; }
+
+        /// <summary>反実仮想のまとめの文。</summary>
+        protected abstract string Summary(CounterfactualReport<TAction> report);
+
+        /// <summary>行動名。</summary>
+        protected string Name(TAction action, int player) => ActionNamer.Name(action, player);
+
+        /// <summary>勝率などの割合を整数の百分率に（「68」）。</summary>
+        public static string Percent(float fraction) => Math.Round(fraction * 100.0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
+
+        /// <summary>勝率の差をポイントに（整数。1 未満なら小数 1 桁、「18」「0.7」）。</summary>
+        public static string Points(float difference)
+        {
+            double pt = Math.Abs(difference) * 100.0;
+            if (pt >= 0.95) return Math.Round(pt, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
+            return Math.Round(pt, 1, MidpointRounding.AwayFromZero).ToString("0.0", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>差が「ほぼ互角」とみなせるか。</summary>
+        protected bool IsNegligible(float difference) => Math.Abs(difference) < NegligibleGap;
+    }
+
+    /// <summary>
+    /// 日本語の文章化。例：「炎魔法を選びました。次点の回復より勝率が 18pt 高い見込みです。形勢は有利で、推定勝率は 68% です。」
+    /// </summary>
+    public sealed class JapaneseExplanationFormatter<TAction> : ExplanationFormatterBase<TAction>
+    {
+        public JapaneseExplanationFormatter(IActionNamer<TAction> actionNamer = null, IPlayerNamer playerNamer = null)
+            : base(actionNamer, playerNamer)
+        {
+        }
+
+        protected override string SentenceSeparator => string.Empty;
+
+        public override string Format(Explanation<TAction> e)
+        {
+            if (e == null) throw new ArgumentNullException(nameof(e));
+            var sb = new StringBuilder();
+            int me = e.Player;
+            if (e.HasAction)
+            {
+                string best = Name(e.BestAction, me);
+                sb.Append(best).Append("を選びました。");
+                if (e.Best.Proof == ProofStatus.Win)
+                {
+                    sb.Append("この手で勝ちが確定しています（読み切り）。");
+                }
+                else if (e.Best.Proof == ProofStatus.Loss)
+                {
+                    sb.Append("どの手を選んでも負けが確定しています（読み切り）。");
+                }
+                else if (e.HasRunnerUp)
+                {
+                    var ru = e.RunnerUp;
+                    string ruName = Name(ru.Action, me);
+                    if (ru.Proof == ProofStatus.Loss && e.Best.Proof != ProofStatus.Loss)
+                        sb.Append("次点の").Append(ruName).Append("は、読み切ると負けになります。");
+                    else if (IsNegligible(ru.WinRateGap))
+                        sb.Append("次点の").Append(ruName).Append("とはほぼ互角ですが、より多く読んで確かめたこちらを選びました。");
+                    else if (ru.WinRateGap > 0f)
+                        sb.Append("次点の").Append(ruName).Append("より勝率が ").Append(Points(ru.WinRateGap)).Append("pt 高い見込みです。");
+                    else
+                        sb.Append("勝率の見込みは次点の").Append(ruName).Append("より ").Append(Points(ru.WinRateGap))
+                          .Append("pt 低いものの、読んだ回数（").Append(e.Best.Visits).Append(" 回 対 ").Append(ru.Visits).Append(" 回）を重視して選びました。");
+                }
+                else if (e.AllActions.Count == 1)
+                {
+                    sb.Append("候補はこの手だけでした。");
+                }
+                else
+                {
+                    sb.Append("ほかに有力な手はありませんでした。");
+                }
+            }
+
+            AppendAssessment(sb, e);
+
+            if (e.HasAction)
+            {
+                for (int i = 0; i < e.IntuitionGaps.Count; i++)
+                {
+                    var g = e.IntuitionGaps[i];
+                    string name = Name(g.Insight.Action, me);
+                    if (g.Kind == IntuitionGapKind.Overrated)
+                    {
+                        sb.Append("一見有望な").Append(name).Append("（直感では ").Append(Percent(g.Insight.Prior)).Append("%）は、");
+                        if (g.Insight.Proof == ProofStatus.Loss) sb.Append("読み切ると負けになります。");
+                        else sb.Append("読むと勝率が ").Append(Percent(g.Insight.WinRate)).Append("% まで下がります。");
+                    }
+                    else
+                    {
+                        sb.Append(name).Append("は直感では目立たない手（事前確率 ").Append(Percent(g.Insight.Prior))
+                          .Append("%）でしたが、読むと最も有望でした。");
+                    }
+                }
+                if (IncludeImprovedPolicy && e.UsedGumbel)
+                    sb.Append("探索で改善した方策では、この手の確率は ").Append(Percent(e.Best.ImprovedPolicy)).Append("% です。");
+            }
+
+            for (int i = 0; i < e.OpponentPredictions.Count; i++)
+            {
+                var op = e.OpponentPredictions[i];
+                if (op.Actions.Count == 0) continue;
+                sb.Append(OpponentName(op.Player, e)).Append("は").Append(Name(op.Actions[0].Action, op.Player)).Append("を ")
+                  .Append(Percent(op.Actions[0].Probability)).Append("% の確率で選ぶと予想しています");
+                if (op.Actions.Count > 1)
+                {
+                    sb.Append("（次いで");
+                    for (int k = 1; k < op.Actions.Count; k++)
+                    {
+                        if (k > 1) sb.Append("、");
+                        sb.Append(Name(op.Actions[k].Action, op.Player)).Append(' ').Append(Percent(op.Actions[k].Probability)).Append('%');
+                    }
+                    sb.Append('）');
+                }
+                sb.Append('。');
+            }
+
+            if (IncludePrincipalVariation && e.PrincipalVariation.Count > 1)
+            {
+                sb.Append("想定進行：");
+                AppendLine(sb, e);
+                sb.Append('。');
+            }
+            return sb.ToString();
+        }
+
+        private void AppendAssessment(StringBuilder sb, Explanation<TAction> e)
+        {
+            if (e.IsProven)
+            {
+                if (e.ProvenOutcome == ProofStatus.Win) { if (e.Best.Proof != ProofStatus.Win) sb.Append("この局面は勝ちが確定しています。"); }
+                else if (e.ProvenOutcome == ProofStatus.Loss) { if (e.Best.Proof != ProofStatus.Loss) sb.Append("この局面は負けが確定しています。"); }
+                else sb.Append("この局面は引き分けが確定しています。");
+                return;
+            }
+            if (e.Best.Proof == ProofStatus.Win) return;
+            sb.Append("形勢は").Append(AssessmentName(e.Assessment)).Append("で、推定勝率は ").Append(Percent(e.WinRate)).Append("% です。");
+        }
+
+        /// <summary>形勢の区分の日本語。</summary>
+        public static string AssessmentName(Assessment a)
+        {
+            switch (a)
+            {
+                case Assessment.Winning: return "勝勢";
+                case Assessment.Advantage: return "有利";
+                case Assessment.Disadvantage: return "不利";
+                case Assessment.Losing: return "敗勢";
+                default: return "互角";
+            }
+        }
+
+        private string OpponentName(int player, Explanation<TAction> e)
+        {
+            if (PlayerNamer != null) return PlayerNamer.Name(player);
+            return e.OpponentPredictions.Count == 1 ? "相手" : "プレイヤー" + (player + 1);
+        }
+
+        private void AppendLine(StringBuilder sb, Explanation<TAction> e)
+        {
+            for (int i = 0; i < e.PrincipalVariation.Count; i++)
+            {
+                if (i > 0) sb.Append(" → ");
+                var step = e.PrincipalVariation[i];
+                sb.Append(Name(step.Action, step.Player));
+            }
+        }
+
+        public override string Format(CounterfactualResult<TAction> r)
+        {
+            if (r == null) throw new ArgumentNullException(nameof(r));
+            var sb = new StringBuilder();
+            int me = r.Original.Player;
+            string label = string.IsNullOrEmpty(r.Label) ? "この仮定" : "仮定「" + r.Label + "」";
+            string rates = "（推定勝率 " + Percent(r.OriginalWinRate) + "% → " + Percent(r.ModifiedWinRate) + "%）";
+            if (!r.Original.HasAction || !r.Modified.HasAction)
+            {
+                sb.Append(label).Append("では推定勝率が ").Append(Percent(r.OriginalWinRate)).Append("% から ").Append(Percent(r.ModifiedWinRate)).Append("% になります。");
+                return sb.ToString();
+            }
+            string orig = Name(r.OriginalBestAction, me);
+            if (r.BestActionChanged)
+            {
+                sb.Append(label).Append("では、最善手が").Append(orig).Append("から").Append(Name(r.ModifiedBestAction, me)).Append("に変わります").Append(rates).Append('。');
+                if (!float.IsNaN(r.ModifiedAdvantageOverOriginalAction) && !IsNegligible(r.ModifiedAdvantageOverOriginalAction) && r.ModifiedAdvantageOverOriginalAction > 0f)
+                    sb.Append("その局面では").Append(orig).Append("より勝率が ").Append(Points(r.ModifiedAdvantageOverOriginalAction)).Append("pt 高い見込みです。");
+            }
+            else
+            {
+                sb.Append(label).Append("でも最善手は").Append(orig).Append("のままです").Append(rates).Append('。');
+            }
+            return sb.ToString();
+        }
+
+        protected override string Summary(CounterfactualReport<TAction> report)
+        {
+            if (report.Results.Count == 0) return string.Empty;
+            if (report.Decisive.Count == 0) return "どの仮定でも判断は変わりませんでした。";
+            var sb = new StringBuilder("判断を変えた要素：");
+            for (int i = 0; i < report.Decisive.Count; i++)
+            {
+                if (i > 0) sb.Append('、');
+                sb.Append(string.IsNullOrEmpty(report.Decisive[i].Label) ? "（名前なし）" : report.Decisive[i].Label);
+            }
+            sb.Append('。');
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// 英語の文章化。例："Chose Fire Bolt. Its estimated win rate is 18 pt higher than the runner-up, Heal."
+    /// </summary>
+    public sealed class EnglishExplanationFormatter<TAction> : ExplanationFormatterBase<TAction>
+    {
+        public EnglishExplanationFormatter(IActionNamer<TAction> actionNamer = null, IPlayerNamer playerNamer = null)
+            : base(actionNamer, playerNamer)
+        {
+        }
+
+        protected override string SentenceSeparator => " ";
+
+        public override string Format(Explanation<TAction> e)
+        {
+            if (e == null) throw new ArgumentNullException(nameof(e));
+            var sb = new StringBuilder();
+            int me = e.Player;
+            if (e.HasAction)
+            {
+                string best = Name(e.BestAction, me);
+                Sentence(sb, "Chose " + best + ".");
+                if (e.Best.Proof == ProofStatus.Win)
+                {
+                    Sentence(sb, "This move wins by force (proven).");
+                }
+                else if (e.Best.Proof == ProofStatus.Loss)
+                {
+                    Sentence(sb, "Every move loses by force (proven).");
+                }
+                else if (e.HasRunnerUp)
+                {
+                    var ru = e.RunnerUp;
+                    string ruName = Name(ru.Action, me);
+                    if (ru.Proof == ProofStatus.Loss && e.Best.Proof != ProofStatus.Loss)
+                        Sentence(sb, "The runner-up, " + ruName + ", is a proven loss.");
+                    else if (IsNegligible(ru.WinRateGap))
+                        Sentence(sb, "It is roughly even with the runner-up, " + ruName + ", but was checked more thoroughly.");
+                    else if (ru.WinRateGap > 0f)
+                        Sentence(sb, "Its estimated win rate is " + Points(ru.WinRateGap) + " pt higher than the runner-up, " + ruName + ".");
+                    else
+                        Sentence(sb, "Its estimated win rate is " + Points(ru.WinRateGap) + " pt lower than the runner-up, " + ruName
+                            + ", but it was searched far more (" + e.Best.Visits + " vs " + ru.Visits + " visits).");
+                }
+                else if (e.AllActions.Count == 1)
+                {
+                    Sentence(sb, "It was the only candidate move.");
+                }
+                else
+                {
+                    Sentence(sb, "No other move was competitive.");
+                }
+            }
+
+            if (e.IsProven)
+            {
+                if (e.ProvenOutcome == ProofStatus.Win) { if (e.Best.Proof != ProofStatus.Win) Sentence(sb, "The position is a proven win."); }
+                else if (e.ProvenOutcome == ProofStatus.Loss) { if (e.Best.Proof != ProofStatus.Loss) Sentence(sb, "The position is a proven loss."); }
+                else Sentence(sb, "The position is a proven draw.");
+            }
+            else if (e.Best.Proof != ProofStatus.Win)
+            {
+                Sentence(sb, "The position is " + AssessmentName(e.Assessment) + " (estimated win rate " + Percent(e.WinRate) + "%).");
+            }
+
+            if (e.HasAction)
+            {
+                for (int i = 0; i < e.IntuitionGaps.Count; i++)
+                {
+                    var g = e.IntuitionGaps[i];
+                    string name = Name(g.Insight.Action, me);
+                    if (g.Kind == IntuitionGapKind.Overrated)
+                    {
+                        if (g.Insight.Proof == ProofStatus.Loss)
+                            Sentence(sb, name + " looks promising at first glance (intuition " + Percent(g.Insight.Prior) + "%), but it loses by force.");
+                        else
+                            Sentence(sb, name + " looks promising at first glance (intuition " + Percent(g.Insight.Prior) + "%), but deeper search drops its win rate to " + Percent(g.Insight.WinRate) + "%.");
+                    }
+                    else
+                    {
+                        Sentence(sb, name + " was not an obvious candidate (prior " + Percent(g.Insight.Prior) + "%), but search found it to be the strongest.");
+                    }
+                }
+                if (IncludeImprovedPolicy && e.UsedGumbel)
+                    Sentence(sb, "The search-improved policy gives this move " + Percent(e.Best.ImprovedPolicy) + "%.");
+            }
+
+            for (int i = 0; i < e.OpponentPredictions.Count; i++)
+            {
+                var op = e.OpponentPredictions[i];
+                if (op.Actions.Count == 0) continue;
+                var s = new StringBuilder();
+                s.Append(OpponentName(op.Player, e)).Append(" is expected to choose ").Append(Name(op.Actions[0].Action, op.Player))
+                 .Append(" (").Append(Percent(op.Actions[0].Probability)).Append("%)");
+                for (int k = 1; k < op.Actions.Count; k++)
+                {
+                    s.Append(k == 1 ? ", followed by " : ", ");
+                    s.Append(Name(op.Actions[k].Action, op.Player)).Append(" (").Append(Percent(op.Actions[k].Probability)).Append("%)");
+                }
+                s.Append('.');
+                Sentence(sb, s.ToString());
+            }
+
+            if (IncludePrincipalVariation && e.PrincipalVariation.Count > 1)
+            {
+                var s = new StringBuilder("Expected line: ");
+                for (int i = 0; i < e.PrincipalVariation.Count; i++)
+                {
+                    if (i > 0) s.Append(" → ");
+                    var step = e.PrincipalVariation[i];
+                    s.Append(Name(step.Action, step.Player));
+                }
+                s.Append('.');
+                Sentence(sb, s.ToString());
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>形勢の区分の英語。</summary>
+        public static string AssessmentName(Assessment a)
+        {
+            switch (a)
+            {
+                case Assessment.Winning: return "winning";
+                case Assessment.Advantage: return "favorable";
+                case Assessment.Disadvantage: return "unfavorable";
+                case Assessment.Losing: return "losing";
+                default: return "even";
+            }
+        }
+
+        private string OpponentName(int player, Explanation<TAction> e)
+        {
+            if (PlayerNamer != null) return PlayerNamer.Name(player);
+            return e.OpponentPredictions.Count == 1 ? "The opponent" : "Player " + (player + 1);
+        }
+
+        private static void Sentence(StringBuilder sb, string s)
+        {
+            if (sb.Length > 0) sb.Append(' ');
+            sb.Append(s);
+        }
+
+        public override string Format(CounterfactualResult<TAction> r)
+        {
+            if (r == null) throw new ArgumentNullException(nameof(r));
+            int me = r.Original.Player;
+            string cond = string.IsNullOrEmpty(r.Label) ? "Under this hypothesis" : "If " + r.Label;
+            string rates = " (estimated win rate " + Percent(r.OriginalWinRate) + "% → " + Percent(r.ModifiedWinRate) + "%)";
+            if (!r.Original.HasAction || !r.Modified.HasAction)
+                return cond + ", the estimated win rate goes from " + Percent(r.OriginalWinRate) + "% to " + Percent(r.ModifiedWinRate) + "%.";
+            string orig = Name(r.OriginalBestAction, me);
+            if (!r.BestActionChanged) return cond + ", the best move stays " + orig + rates + ".";
+            string s = cond + ", the best move changes from " + orig + " to " + Name(r.ModifiedBestAction, me) + rates + ".";
+            if (!float.IsNaN(r.ModifiedAdvantageOverOriginalAction) && !IsNegligible(r.ModifiedAdvantageOverOriginalAction) && r.ModifiedAdvantageOverOriginalAction > 0f)
+                s += " There it is " + Points(r.ModifiedAdvantageOverOriginalAction) + " pt better than " + orig + ".";
+            return s;
+        }
+
+        protected override string Summary(CounterfactualReport<TAction> report)
+        {
+            if (report.Results.Count == 0) return string.Empty;
+            if (report.Decisive.Count == 0) return "None of the hypotheses changed the decision.";
+            var sb = new StringBuilder("Factors that changed the decision: ");
+            for (int i = 0; i < report.Decisive.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append(string.IsNullOrEmpty(report.Decisive[i].Label) ? "(unnamed)" : report.Decisive[i].Label);
+            }
+            sb.Append('.');
+            return sb.ToString();
+        }
+    }
+}

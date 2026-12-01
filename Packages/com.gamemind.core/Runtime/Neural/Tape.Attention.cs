@@ -89,6 +89,7 @@ namespace GameMind.Neural
                 }
             }
             Record(OpKind.Attention, o, q, k, v, s0: probs, i0: heads, ints: validLengths);
+            AttentionCapture?.Add(probs);
             return o;
         }
 
