@@ -148,40 +148,7 @@ namespace GameMind.Samples.Unity
             int total = 0;
             if (overlay != null) foreach (var a in overlay.Actions) total += a.Visits;
             bool humanTurn = !rules.IsTerminal(state) && state.Turn == HumanColor && !ai.IsBusy;
-            for (int r = 0; r < boardSize; r++)
-            {
-                for (int c = 0; c < boardSize; c++)
-                {
-                    int idx = GomokuState.Index(r, c);
-                    var rect = new Rect(origin.x + c * cell, origin.y + r * cell, cell - 2, cell - 2);
-                    byte v = state.At(idx);
-                    // WebGL の既定フォントには ● ○ がないので、色と X / O で石を表す
-                    string label = v == 1 ? "X" : v == 2 ? "O" : "";
-                    var old = GUI.backgroundColor;
-                    var oldText = GUI.contentColor;
-                    if (v == 1) GUI.backgroundColor = new Color(0.05f, 0.05f, 0.05f);
-                    else if (v == 2) GUI.backgroundColor = new Color(3f, 3f, 3f);
-                    if (v == 2) GUI.contentColor = Color.black;
-                    if (idx == state.LastMove) GUI.backgroundColor = v == 1 ? new Color(0.5f, 0.3f, 0f) : new Color(3f, 2.4f, 1f);
-                    if (v == 0 && overlay != null && total > 0)
-                    {
-                        float share = VisitShare(overlay, idx, total);
-                        if (share >= 0.01f)
-                        {
-                            GUI.backgroundColor = Color.Lerp(Color.white, hint != null ? Color.green : Color.red, Mathf.Clamp01(share * 2f));
-                            label = Mathf.RoundToInt(share * 100) + "%";
-                        }
-                    }
-                    if (GUI.Button(rect, label) && humanTurn && v == 0)
-                    {
-                        rules.Step(state, new[] { idx }, null);
-                        hint = null;
-                        AiMove();
-                    }
-                    GUI.backgroundColor = old;
-                    GUI.contentColor = oldText;
-                }
-            }
+            DrawBoard(origin, cell, overlay, total, humanTurn);
 
             float x = origin.x + boardSize * cell + 20, w = Screen.width - x - 10;
             GUILayout.BeginArea(new Rect(x, 30, w, Screen.height - 40));
@@ -204,6 +171,74 @@ namespace GameMind.Samples.Unity
             if (overlay != null) GUILayout.Label(Candidates(overlay));
             GUILayout.EndScrollView();
             GUILayout.EndArea();
+        }
+
+        private static readonly Color Wood = new Color(0.86f, 0.68f, 0.40f);
+        private static readonly Color Line = new Color(0.25f, 0.17f, 0.08f, 0.85f);
+        private GUIStyle percentStyle;
+
+        /// <summary>
+        /// 木の盤・線・丸い石（角丸の DrawTexture）で盤を描き、空き点に探索の訪問割合（AI の思考は赤、ヒントは緑）を円の大きさで重ねる。
+        /// フォントのグリフに頼らないので WebGL でも同じ見た目になる。
+        /// </summary>
+        private void DrawBoard(Vector2 origin, float cell, SearchResult<int> overlay, int total, bool humanTurn)
+        {
+            if (percentStyle == null)
+            {
+                percentStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
+                percentStyle.normal.textColor = Color.white;
+            }
+            percentStyle.fontSize = Mathf.Max(9, Mathf.RoundToInt(cell * 0.24f));
+            var tex = Texture2D.whiteTexture;
+            float size = cell * boardSize;
+            GUI.DrawTexture(new Rect(origin.x - 6, origin.y - 6, size + 12, size + 12), tex, ScaleMode.StretchToFill, true, 0f, Wood, 0f, 10f);
+            float half = cell * 0.5f;
+            for (int i = 0; i < boardSize; i++)
+            {
+                float p = i * cell + half;
+                GUI.DrawTexture(new Rect(origin.x + half, origin.y + p - 1, size - cell, 2), tex, ScaleMode.StretchToFill, true, 0f, Line, 0f, 0f);
+                GUI.DrawTexture(new Rect(origin.x + p - 1, origin.y + half, 2, size - cell), tex, ScaleMode.StretchToFill, true, 0f, Line, 0f, 0f);
+            }
+            for (int r = 0; r < boardSize; r++)
+            {
+                for (int c = 0; c < boardSize; c++)
+                {
+                    int idx = GomokuState.Index(r, c);
+                    var rect = new Rect(origin.x + c * cell, origin.y + r * cell, cell, cell);
+                    var center = rect.center;
+                    byte v = state.At(idx);
+                    if (v == 1 || v == 2)
+                    {
+                        float d = cell * 0.86f;
+                        var stone = new Rect(center.x - d / 2, center.y - d / 2, d, d);
+                        var shadow = new Rect(stone.x + 2, stone.y + 3, d, d);
+                        GUI.DrawTexture(shadow, tex, ScaleMode.StretchToFill, true, 0f, new Color(0f, 0f, 0f, 0.3f), 0f, d / 2);
+                        GUI.DrawTexture(stone, tex, ScaleMode.StretchToFill, true, 0f, v == 1 ? new Color(0.08f, 0.08f, 0.1f) : new Color(0.97f, 0.96f, 0.93f), 0f, d / 2);
+                        if (idx == state.LastMove)
+                        {
+                            float m = d * 0.28f;
+                            GUI.DrawTexture(new Rect(center.x - m / 2, center.y - m / 2, m, m), tex, ScaleMode.StretchToFill, true, 0f, new Color(0.98f, 0.75f, 0.14f), 0f, m / 2);
+                        }
+                    }
+                    else if (overlay != null && total > 0)
+                    {
+                        float share = VisitShare(overlay, idx, total);
+                        if (share >= 0.01f)
+                        {
+                            float d = cell * Mathf.Lerp(0.38f, 0.9f, Mathf.Clamp01(share * 2.5f));
+                            var col = hint != null ? new Color(0.13f, 0.62f, 0.35f, 0.85f) : new Color(0.86f, 0.2f, 0.27f, 0.85f);
+                            GUI.DrawTexture(new Rect(center.x - d / 2, center.y - d / 2, d, d), tex, ScaleMode.StretchToFill, true, 0f, col, 0f, d / 2);
+                            GUI.Label(rect, Mathf.RoundToInt(share * 100) + "%", percentStyle);
+                        }
+                    }
+                    if (GUI.Button(rect, GUIContent.none, GUIStyle.none) && humanTurn && v == 0)
+                    {
+                        rules.Step(state, new[] { idx }, null);
+                        hint = null;
+                        AiMove();
+                    }
+                }
+            }
         }
 
         private static float VisitShare(SearchResult<int> r, int idx, int total)
