@@ -46,7 +46,7 @@ namespace GameMind.Samples.TestGames
     }
 
     /// <summary>三目並べ。行動はマス番号 0〜8。テスト用の最小の完全情報ゲーム。</summary>
-    public sealed class TicTacToeRules : TurnBasedRules<TicTacToeState, int>
+    public sealed class TicTacToeRules : TurnBasedRules<TicTacToeState, int>, IStateHasher<TicTacToeState>
     {
         private static readonly int[,] Lines =
         {
@@ -85,6 +85,14 @@ namespace GameMind.Samples.TestGames
             result[1] = 0f;
             if (state.Outcome == 0) { result[0] = 1f; result[1] = -1f; }
             else if (state.Outcome == 1) { result[0] = -1f; result[1] = 1f; }
+        }
+
+        /// <summary>盤面の 3 進数表現（手番は石の数で決まるので含めなくてよい）。グラフ探索用。</summary>
+        public ulong Hash(TicTacToeState state)
+        {
+            ulong h = 0;
+            for (int i = 0; i < 9; i++) h = h * 3 + state.Cells[i];
+            return h;
         }
 
         internal static int ComputeOutcome(byte[] cells)

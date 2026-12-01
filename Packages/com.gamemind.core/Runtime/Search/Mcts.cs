@@ -787,12 +787,14 @@ namespace GameMind
                 int e = legalEdges[i];
                 int visits = edgeVisits[e];
                 float q;
+                bool exact = false;
                 int child = edgeChild[e];
                 if (solver && child >= 0 && nodeProven[child])
                 {
                     float pv = nodeProvenValue[child * pc + player];
                     if (pv <= -win) continue; // 証明済みの負け手は選ばない（全部負けなら親が証明される）
                     q = pv;
+                    exact = true;
                 }
                 else if (graph && child >= 0 && nodeVisits[child] > 0)
                 {
@@ -804,7 +806,8 @@ namespace GameMind
                 }
                 if (normalize) q = (q - minQ) / range;
                 float sq = stable ? sqrtParent : (float)Math.Sqrt(edgeAvail[e]);
-                float score = q + c * edgePrior[e] * sq / (1 + visits);
+                // 証明済みの手は価値が確定しているので探索項を付けない（未証明の兄弟を優先して証明を進める）
+                float score = exact ? q : q + c * edgePrior[e] * sq / (1 + visits);
                 if (score > bestScore)
                 {
                     bestScore = score;
