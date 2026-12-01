@@ -9,8 +9,12 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>gamemind</ToolCommandName>
     <PackageId>GameMind.Cli</PackageId>
-    <Version>0.1.0-preview.1</Version>
-    <Description>GameMind command line: self-play training, offline learning, distillation and arena evaluation.</Description>
+    <Version>0.1.0</Version>
+    <Description>GameMind command line: self-play training, offline learning, distillation, arena evaluation, model export/verification and explanations.</Description>
+    <Authors>GameMind contributors</Authors>
+    <PackageProjectUrl>https://github.com/kaichan1224/GameMind</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/kaichan1224/GameMind</RepositoryUrl>
+    <PackageTags>game-ai;mcts;alphazero;cli</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <ServerGarbageCollection>false</ServerGarbageCollection>
     <TieredPGO>true</TieredPGO>

@@ -1,0 +1,197 @@
+# GameMind API reference
+
+`dotnet/GameMind.ApiDocs` が `GameMind.dll`（netstandard2.1）の公開型と XML ドキュメントコメントから生成する。手で編集しないこと。
+再生成: `cd dotnet && dotnet build GameMind.sln -c Release && dotnet run --project GameMind.ApiDocs -c Release -- ../docs/api`
+
+Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・GameMindModelAsset・GameMindRecorder・GmmImporter）は [導入ガイド](../guide/README.md#unity-api) を参照。
+
+## [GameMind](GameMind.md)
+
+- [`ActionBuffer<T>`](GameMind.md#actionbuffer-t) — 探索のホットパスで使い回す可変長バッファ。
+- [`ActionStats<TAction>`](GameMind.md#actionstats-taction) — ルートでのある行動の統計。
+- [`BatchingEvaluator<TState, TAction>`](GameMind.md#batchingevaluator-tstate-taction) — 複数スレッドからの評価要求をまとめて 1 回の `IBatchEvaluator.EvaluateBatch` にする評価キュー。
+- [`ChanceOutcome`](GameMind.md#chanceoutcome) — チャンス（乱数）結果の 1 つ。
+- [`Difficulty`](GameMind.md#difficulty) — 難易度：シミュレーション数・最終手の温度・方策ノイズ・意図的なミス率を 1 つにまとめた設定（FR-12）。
+- [`EncoderShape`](GameMind.md#encodershape) — 状態エンコーダの出力の形。
+- [`EncoderShapeKind`](GameMind.md#encodershapekind) — エンコーダが出力する入力の形の種類。
+- [`EvaluationContext<TAction>`](GameMind.md#evaluationcontext-taction) — 評価器への入出力。
+- [`FinalActionSelection`](GameMind.md#finalactionselection) — 温度 0 のときの最終手の選び方。
+- [`IActionSpace<TAction>`](GameMind.md#iactionspace-taction) — 行動と方策ヘッドの出力位置の対応。
+- [`IBatchEvaluator<TState, TAction>`](GameMind.md#ibatchevaluator-tstate-taction) — 複数の葉をまとめて評価できる評価器。
+- [`IBeliefModel<TState>`](GameMind.md#ibeliefmodel-tstate) — 信念モデル：観測者から見えない情報を「もっともらしく」サンプリングする。
+- [`IChanceOutcomes<TState, TAction>`](GameMind.md#ichanceoutcomes-tstate-taction) — 乱数結果を列挙できるゲーム向けの拡張インターフェース（明示チャンスノード）。
+- [`IEvaluator<TState, TAction>`](GameMind.md#ievaluator-tstate-taction) — 探索の葉で局面を評価する差し替え点。
+- [`IGameRules<TState, TAction>`](GameMind.md#igamerules-tstate-taction) — ゲームのルール。
+- [`IInfoSetKey<TState>`](GameMind.md#iinfosetkey-tstate) — 情報集合（プレイヤーから見て区別できない局面の集まり）の識別子を返す拡張インターフェース。
+- [`IRng`](GameMind.md#irng) — GameMind 全体で使う乱数源。
+- [`IRolloutPolicy<TState, TAction>`](GameMind.md#irolloutpolicy-tstate-taction) — ロールアウトで使う行動の選び方。
+- [`ISolverHints<TState, TAction>`](GameMind.md#isolverhints-tstate-taction) — MCTS-Solver を助ける拡張インターフェース（任意）。
+- [`IStateEncoder<TState>`](GameMind.md#istateencoder-tstate) — 状態をニューラルネットの入力に変換する（学習するときだけ実装する）。
+- [`IStateHasher<TState>`](GameMind.md#istatehasher-tstate) — 局面のハッシュ（Zobrist ハッシュなど）を返す拡張インターフェース。
+- [`Mccfr<TState, TAction, TRules>`](GameMind.md#mccfr-tstate-taction-trules) — MCCFR（外部サンプリング、Lanctot ほか 2009）＋ Discounted CFR（Brown & Sandholm 2019）。
+- [`MccfrConfig`](GameMind.md#mccfrconfig) — MCCFR の設定（Discounted CFR の重み）。
+- [`Mcts<TState, TAction, TRules, TEval>`](GameMind.md#mcts-tstate-taction-trules-teval) — 汎用 MCTS。
+- [`MctsAgent<TState, TAction>`](GameMind.md#mctsagent-tstate-taction) — インターフェース経由でルールと評価器を受け取る、使いやすい MCTS エージェント。
+- [`ParallelMcts`](GameMind.md#parallelmcts) — 並列探索を作る補助関数（インターフェース版。最高速度が必要なら struct のルールで直接作る）。
+- [`PlayerPolicy<TAction>`](GameMind.md#playerpolicy-taction) — あるプレイヤーのルートでの方策（同時手番では相手の予測方策にもなる）。
+- [`ProofStatus`](GameMind.md#proofstatus) — MCTS-Solver による証明の状態（その手を選んだプレイヤーから見た結果）。
+- [`PvStep<TAction>`](GameMind.md#pvstep-taction) — 想定進行の 1 手。
+- [`RngExtensions`](GameMind.md#rngextensions) — 乱数から各種分布をサンプリングする補助関数。
+- [`RolloutEvaluator<TState, TAction>`](GameMind.md#rolloutevaluator-tstate-taction) — 終局（または上限手数）まで行動を選んで進め、その報酬を価値とする評価器。
+- [`RootParallelMcts<TState, TAction, TRules, TEval>`](GameMind.md#rootparallelmcts-tstate-taction-trules-teval) — ルート並列 MCTS：スレッドごとに独立した木（`Mcts`）を別のシードで探索し、 最後にルートの統計を合算する（Cazenave ほか 2007、Foul Play）。
+- [`RulesValidator`](GameMind.md#rulesvalidator) — 利用者の `IGameRules` 実装を、ランダム対局で自動検査する。
+- [`SearchBudget`](GameMind.md#searchbudget) — 探索に使える予算。
+- [`SearchConfig`](GameMind.md#searchconfig) — MCTS の設定。
+- [`SearchResult<TAction>`](GameMind.md#searchresult-taction) — 探索結果。
+- [`SearchSession<TAction>`](GameMind.md#searchsession-taction) — フレーム分割探索（WebGL・低スペック端末向け）。
+- [`SimultaneousSelection`](GameMind.md#simultaneousselection) — 同時手番ノードでの手の選び方。
+- [`TreeParallelMcts<TState, TAction, TRules, TEval>`](GameMind.md#treeparallelmcts-tstate-taction-trules-teval) — ツリー並列 MCTS：1 つの木を複数スレッドで同時に探索する（Leela Chess Zero / WU-UCT 方式）。
+- [`TurnBasedRules<TState, TAction>`](GameMind.md#turnbasedrules-tstate-taction) — ターン制ゲーム向けの基底クラス。
+- [`UniformEvaluator<TState, TAction>`](GameMind.md#uniformevaluator-tstate-taction) — 事前確率は一様、価値は `IGameRules.GetReturns` をそのまま使う最小の評価器。
+- [`UsageStatistics`](GameMind.md#usagestatistics) — 統計による信念モデルの部品。
+- [`ValidationIssue`](GameMind.md#validationissue) — 検査で見つかった問題。
+- [`ValidationReport`](GameMind.md#validationreport) — 検査結果。
+- [`ValidatorOptions`](GameMind.md#validatoroptions) — `RulesValidator` の設定。
+- [`Xoshiro256`](GameMind.md#xoshiro256) — xoshiro256** による高速で高品質な乱数。
+
+## [GameMind.Explainability](GameMind.Explainability.md)
+
+- [`ActionInsight<TAction>`](GameMind.Explainability.md#actioninsight-taction) — ある手の探索統計を、説明に使いやすい形にしたもの。
+- [`ActionNamer`](GameMind.Explainability.md#actionnamer) — `IActionNamer` の作成補助。
+- [`Assessment`](GameMind.Explainability.md#assessment) — 形勢の大まかな区分（視点プレイヤーから見た推定勝率による）。
+- [`AttentionRollout`](GameMind.Explainability.md#attentionrollout) — 階層 2：Attention Rollout（Abnar & Zuidema 2020）。
+- [`AttentionRolloutResult`](GameMind.Explainability.md#attentionrolloutresult) — Attention Rollout の結果。
+- [`AttributionResult`](GameMind.Explainability.md#attributionresult) — 特徴の帰属（IG・Shapley）の結果。
+- [`Baselines`](GameMind.Explainability.md#baselines) — 基準点（ベースライン）の作成補助。
+- [`Counterfactual`](GameMind.Explainability.md#counterfactual) — 反実仮想の作成補助。
+- [`Counterfactual<TState, TAction>`](GameMind.Explainability.md#counterfactual-tstate-taction) — 階層 3：反実仮想。
+- [`CounterfactualReport<TAction>`](GameMind.Explainability.md#counterfactualreport-taction) — 複数の仮定をまとめて試した結果。
+- [`CounterfactualResult<TAction>`](GameMind.Explainability.md#counterfactualresult-taction) — 1 つの仮定について、元の探索と書き換え後の探索を比べた結果。
+- [`EnglishExplanationFormatter<TAction>`](GameMind.Explainability.md#englishexplanationformatter-taction) — 英語の文章化。
+- [`ExplainerOptions`](GameMind.Explainability.md#explaineroptions) — `SearchExplainer` の閾値。
+- [`Explanation<TAction>`](GameMind.Explainability.md#explanation-taction) — 探索結果の説明（階層 1）。
+- [`ExplanationFormatterBase<TAction>`](GameMind.Explainability.md#explanationformatterbase-taction) — 文章化の共通部分：行動名・プレイヤー名の差し込みと、数値の丸め。
+- [`FeatureGroups`](GameMind.Explainability.md#featuregroups) — 特徴のグループ化（例：盤面の 1 マス = チャンネル数個の特徴、ユニット 1 体 = トークン 1 個）。
+- [`HeadFusion`](GameMind.Explainability.md#headfusion) — 注意ヘッドの統合の方法。
+- [`Hypothesis<TState>`](GameMind.Explainability.md#hypothesis-tstate) — 反実仮想の 1 つの仮定：名前と、局面の書き換え。
+- [`IActionNamer<TAction>`](GameMind.Explainability.md#iactionnamer-taction) — 行動の表示名をゲーム側から差し込む口（例：スロット番号 → 「炎魔法」、マス → 「H8」）。
+- [`IDifferentiableFunction`](GameMind.Explainability.md#idifferentiablefunction) — 勾配も返せるスカラー関数。
+- [`IExplanationFormatter<TAction>`](GameMind.Explainability.md#iexplanationformatter-taction) — 説明（構造化データ）を文章にする。
+- [`IntegratedGradients`](GameMind.Explainability.md#integratedgradients) — 階層 2：Integrated Gradients（Sundararajan ほか 2017）。
+- [`IntegrationRule`](GameMind.Explainability.md#integrationrule) — 積分の離散化の方法。
+- [`IntuitionGap<TAction>`](GameMind.Explainability.md#intuitiongap-taction) — 直感と読みの乖離の 1 件。
+- [`IntuitionGapKind`](GameMind.Explainability.md#intuitiongapkind) — 直感（事前確率）と読み（探索）の乖離の種類。
+- [`IPlayerNamer`](GameMind.Explainability.md#iplayernamer) — プレイヤー（席）の表示名をゲーム側から差し込む口。
+- [`IScalarFunction`](GameMind.Explainability.md#iscalarfunction) — 説明の対象になるスカラー関数 f(x)（ネットの価値、ロジット、任意の評価関数など）。
+- [`JapaneseExplanationFormatter<TAction>`](GameMind.Explainability.md#japaneseexplanationformatter-taction) — 日本語の文章化。
+- [`NetworkFunction`](GameMind.Explainability.md#networkfunction) — ネットワークの 1 つの出力を、入力（符号化した局面 1 件）のスカラー関数として扱う。
+- [`NetworkTargetKind`](GameMind.Explainability.md#networktargetkind) — ネットのどの出力を説明するか。
+- [`OpponentPrediction<TAction>`](GameMind.Explainability.md#opponentprediction-taction) — あるプレイヤー（同時手番の相手）の予測方策。
+- [`PlayerNamer`](GameMind.Explainability.md#playernamer) — `IPlayerNamer` の作成補助。
+- [`PredictedAction<TAction>`](GameMind.Explainability.md#predictedaction-taction) — 相手の予測方策の 1 手。
+- [`ScalarFunction`](GameMind.Explainability.md#scalarfunction) — 関数から `IScalarFunction` を作る補助。
+- [`SearchExplainer`](GameMind.Explainability.md#searchexplainer) — 階層 1：探索の説明。
+- [`ShapleyValues`](GameMind.Explainability.md#shapleyvalues) — 階層 2：Shapley 値。
+
+## [GameMind.Neural](GameMind.Neural.md)
+
+- [`AdamW`](GameMind.Neural.md#adamw) — AdamW（Loshchilov & Hutter 2019）。
+- [`AuxHeadConfig`](GameMind.Neural.md#auxheadconfig) — 補助ヘッドの設定。
+- [`AuxTargetKind`](GameMind.Neural.md#auxtargetkind) — 補助ヘッドの教師の種類。
+- [`Conv2DLayer`](GameMind.Neural.md#conv2dlayer) — 2 次元畳み込み層（NHWC、same パディング）。
+- [`Crc32`](GameMind.Neural.md#crc32) — CRC-32（IEEE 802.3、多項式 0xEDB88320）。
+- [`ExponentialMovingAverage`](GameMind.Neural.md#exponentialmovingaverage) — パラメータの指数移動平均（EMA 重み）。
+- [`FastMath`](GameMind.Neural.md#fastmath) — 活性化関数用の速い近似。
+- [`GameMindModel`](GameMind.Neural.md#gamemindmodel) — 読み込んだモデル。
+- [`Gemm`](GameMind.Neural.md#gemm) — 行列積（GEMM）。
+- [`Gemm.ScalarScopeToken`](GameMind.Neural.md#gemm-scalarscopetoken) — `Gemm.ScalarScope` の戻り値。
+- [`GmmFormat`](GameMind.Neural.md#gmmformat) — .gmm 形式の読み書き。
+- [`GmmSaveOptions`](GameMind.Neural.md#gmmsaveoptions) — 保存の設定。
+- [`GradientClipping`](GameMind.Neural.md#gradientclipping) — 勾配のノルムに関する処理。
+- [`HalfPrecision`](GameMind.Neural.md#halfprecision) — IEEE 754 半精度（fp16）と float の変換。
+- [`JsonKind`](GameMind.Neural.md#jsonkind) — JSON の値の種類。
+- [`JsonValue`](GameMind.Neural.md#jsonvalue) — 外部依存なしの最小の JSON 実装（.gmm のネットワーク構成用）。
+- [`LayerNormLayer`](GameMind.Neural.md#layernormlayer) — LayerNorm 層。
+- [`LearningRateSchedule`](GameMind.Neural.md#learningrateschedule) — 学習率のスケジュール。
+- [`LinearLayer`](GameMind.Neural.md#linearlayer) — 全結合層 y = x·W + b（W は [入力, 出力]）。
+- [`LossBreakdown`](GameMind.Neural.md#lossbreakdown) — 損失の内訳（記録・表示用）。
+- [`Losses`](GameMind.Neural.md#losses) — 方策・価値・補助ヘッドの損失をまとめて作る。
+- [`ModelCompatibilityException`](GameMind.Neural.md#modelcompatibilityexception) — モデルとゲーム側（エンコーダ・行動空間・スキーマ）が合わないときの例外。
+- [`ModelFingerprint`](GameMind.Neural.md#modelfingerprint) — 互換性の指紋。
+- [`ModelFormatException`](GameMind.Neural.md#modelformatexception) — .gmm の形式が壊れている・新しすぎるなど、読み込めないときの例外。
+- [`Muon`](GameMind.Neural.md#muon) — Muon（実験的、Jordan ほか 2024）：行列パラメータの運動量を Newton-Schulz 反復で直交化して更新する。
+- [`Network`](GameMind.Neural.md#network) — 方策・価値・補助ヘッドを持つネットワーク。
+- [`NetworkConfig`](GameMind.Neural.md#networkconfig) — ネットワークの構成。
+- [`NetworkKind`](GameMind.Neural.md#networkkind) — ネットワークの胴体の種類。
+- [`NetworkOutput`](GameMind.Neural.md#networkoutput) — ネットワークの出力。
+- [`NeuralEvaluator<TState, TAction>`](GameMind.Neural.md#neuralevaluator-tstate-taction) — ニューラルネットによる評価器。
+- [`Optimizer`](GameMind.Neural.md#optimizer) — 最適化の基底クラス。
+- [`Parameter`](GameMind.Neural.md#parameter) — 学習するパラメータ。
+- [`ParameterKind`](GameMind.Neural.md#parameterkind) — パラメータの種類。
+- [`ParameterStore`](GameMind.Neural.md#parameterstore) — 層を組み立てるときにパラメータを作って登録する入れ物。
+- [`ResConvBlock`](GameMind.Neural.md#resconvblock) — 畳み込みの Pre-Norm 残差ブロック：x + conv2(GELU(norm2(h)))、h = conv1(GELU(norm1(x)))。
+- [`ResMlpBlock`](GameMind.Neural.md#resmlpblock) — ResMLP の Pre-Norm 残差ブロック：x + fc2(GELU(fc1(LayerNorm(x))))。
+- [`RmsNormLayer`](GameMind.Neural.md#rmsnormlayer) — RMSNorm 層。
+- [`SelfAttentionLayer`](GameMind.Neural.md#selfattentionlayer) — マルチヘッド自己注意（Pre-Norm の残差ブランチの中身）。
+- [`SwiGluLayer`](GameMind.Neural.md#swiglulayer) — SwiGLU の前向き層：down(silu(gate(x)) ⊙ up(x))。
+- [`Tape`](GameMind.Neural.md#tape) — 計算のワークスペース兼、リバースモード自動微分のテープ。
+- [`Tensor`](GameMind.Neural.md#tensor) — 最大 4 次元の float テンソル（行優先）。
+- [`TrainingTargets`](GameMind.Neural.md#trainingtargets) — 1 バッチ分の教師。
+- [`TransformerBlock`](GameMind.Neural.md#transformerblock) — Transformer の Pre-Norm ブロック：x + Attn(RMSNorm(x))、その後 x + SwiGLU(RMSNorm(x))。
+- [`ValidationSample`](GameMind.Neural.md#validationsample) — 検証用の入出力サンプル（保存時のネットの出力）。
+- [`ValueHeadKind`](GameMind.Neural.md#valueheadkind) — 価値ヘッドの形式。
+- [`WeightPrecision`](GameMind.Neural.md#weightprecision) — 重みの保存精度。
+
+## [GameMind.Training](GameMind.Training.md)
+
+- [`AlphaZeroPipeline<TState, TAction>`](GameMind.Training.md#alphazeropipeline-tstate-taction) — 自己対戦学習（Gumbel AlphaZero 型）のパイプライン。
+- [`Arena<TState, TAction>`](GameMind.Training.md#arena-tstate-taction) — 2 つのモデルを対戦させて成績を出す（席を交互に入れ替える）。
+- [`DistillConfig`](GameMind.Training.md#distillconfig) — 蒸留の設定。
+- [`Distiller`](GameMind.Training.md#distiller) — 知識蒸留：大きな教師ネットの方策（温度付き）と価値を、小さな生徒ネットに学習させる（M3 の `Losses.Distillation`）。
+- [`DistillReport`](GameMind.Training.md#distillreport) — 蒸留の結果。
+- [`Elo`](GameMind.Training.md#elo) — Elo の換算。
+- [`GameDefinition<TState, TAction>`](GameMind.Training.md#gamedefinition-tstate-taction) — ゲーム定義の基底クラス。
+- [`GameJob`](GameMind.Training.md#gamejob) — 1 局の指定：番号・シード・初期局面の種類・席ごとのモデル・記録する席。
+- [`GameLog`](GameMind.Training.md#gamelog) — 対局の行動の記録（局面の再現用）。
+- [`GameRecorder<TState, TAction>`](GameMind.Training.md#gamerecorder-tstate-taction) — プレイログの記録 API。
+- [`GameRunner<TState, TAction>`](GameMind.Training.md#gamerunner-tstate-taction) — 対局を並列に進めるエンジン。
+- [`GameStore`](GameMind.Training.md#gamestore) — リプレイバッファのサンプルが参照する対局の行動の記録（`GameLog`）を保持する。
+- [`GmrDecision`](GameMind.Training.md#gmrdecision) — プレイログ（.gmr）の 1 つの意思決定。
+- [`GmrFormat`](GameMind.Training.md#gmrformat) — プレイログの形式 .gmr。
+- [`GmrGame`](GameMind.Training.md#gmrgame) — プレイログの 1 局。
+- [`GmrHeader`](GameMind.Training.md#gmrheader) — プレイログのファイルの見出し（互換性の情報）。
+- [`GridSymmetry`](GameMind.Training.md#gridsymmetry) — 正方形の盤の 8 通りの対称性（回転 4 × 反転 2）。
+- [`IAuxiliaryTargets<TState>`](GameMind.Training.md#iauxiliarytargets-tstate) — ゲーム定義の補助目標（KataGo の所有権予測など）。
+- [`IGameDefinition`](GameMind.Training.md#igamedefinition) — 学習・評価に必要なゲームの部品をまとめた定義（型引数なしの入口）。
+- [`IGameDefinitionVisitor<TResult>`](GameMind.Training.md#igamedefinitionvisitor-tresult) — `IGameDefinition` の型引数を取り出して処理するビジター。
+- [`ISymmetry`](GameMind.Training.md#isymmetry) — 盤面の対称性（回転・反転など）によるデータ拡張。
+- [`IterationReport`](GameMind.Training.md#iterationreport) — 1 反復の結果。
+- [`League`](GameMind.Training.md#league) — PFSP（Prioritized Fictitious Self-Play、AlphaStar）のリーグ。
+- [`LeagueConfig`](GameMind.Training.md#leagueconfig) — リーグ学習（PFSP）の設定。
+- [`LeagueEntry`](GameMind.Training.md#leagueentry) — リーグに登録された過去のモデル。
+- [`LockstepScheduler<TState, TAction>`](GameMind.Training.md#lockstepscheduler-tstate-taction) — 複数の対局（ワーカースレッド）の葉の評価を、決定的な順序で 1 回の推論にまとめるスケジューラ。
+- [`MatchResult`](GameMind.Training.md#matchresult) — 対戦の成績（モデル A から見た勝ち・引き分け・負け）。
+- [`Metrics`](GameMind.Training.md#metrics) — ネットの評価の補助（手の一致率・価値の予測）。
+- [`Metrics.OutputCallback`](GameMind.Training.md#metrics-outputcallback) — 出力を受け取るコールバック（サンプルの番号・方策のロジット・視点の価値）。
+- [`NetworkTrainer`](GameMind.Training.md#networktrainer) — リプレイバッファからミニバッチを作ってネットを学習する。
+- [`OfflineConfig`](GameMind.Training.md#offlineconfig) — オフライン学習の設定。
+- [`OfflineDataset`](GameMind.Training.md#offlinedataset) — オフライン学習のデータ（.gmr から作ったサンプル）。
+- [`OfflineMode`](GameMind.Training.md#offlinemode) — オフライン学習の方式。
+- [`OfflineReport`](GameMind.Training.md#offlinereport) — オフライン学習の結果。
+- [`OfflineTrainer`](GameMind.Training.md#offlinetrainer) — プレイログからの模倣学習・オフライン強化学習。
+- [`PfspWeighting`](GameMind.Training.md#pfspweighting) — PFSP の相手の選び方。
+- [`PipelineConfig`](GameMind.Training.md#pipelineconfig) — 自己対戦学習のパイプライン全体の設定。
+- [`PlayedGame<TState>`](GameMind.Training.md#playedgame-tstate) — 終わった対局：結果・手数・行動の記録・教師サンプル。
+- [`PlayerModel<TState, TAction>`](GameMind.Training.md#playermodel-tstate-taction) — 対局で手を選ぶモデル：葉をまとめて推論する評価器（ニューラルネット）か、ワーカーごとに作る評価器（ロールアウト・ヒューリスティック）と、 探索設定の組。
+- [`Reanalyser<TState, TAction>`](GameMind.Training.md#reanalyser-tstate-taction) — Reanalyse（MuZero Reanalyse）：リプレイバッファの古いサンプルの局面を作り直し、最新のネットで探索し直して 方策教師と探索値 q を新しくする（最終結果 z はそのまま）。
+- [`RecordedSample<TState>`](GameMind.Training.md#recordedsample-tstate) — 対局中に記録した 1 局面の教師サンプル（バッファに入れる前）。
+- [`ReplayBuffer`](GameMind.Training.md#replaybuffer) — 固定長のリング状リプレイバッファ。
+- [`ReplayWriter`](GameMind.Training.md#replaywriter) — 対局の教師サンプルをリプレイバッファに書く補助。
+- [`Scenario<TState>`](GameMind.Training.md#scenario-tstate) — 意図のある行動を確かめる場面：局面・手番のプレイヤー・期待する行動の番号（どれかを選べば合格）。
+- [`SelfPlayConfig`](GameMind.Training.md#selfplayconfig) — 自己対戦の設定。
+- [`Sprt`](GameMind.Training.md#sprt) — 逐次確率比検定（SPRT）。
+- [`SprtDecision`](GameMind.Training.md#sprtdecision) — SPRT の判定。
+- [`StateEdit<TState>`](GameMind.Training.md#stateedit-tstate) — 反実仮想で試す局面の書き換え（名前と、複製を書き換える処理）。
+- [`TrainerConfig`](GameMind.Training.md#trainerconfig) — 学習（勾配の更新）の設定。
+- [`TrainingHeads`](GameMind.Training.md#trainingheads) — 学習用の補助ヘッドの並び。
+

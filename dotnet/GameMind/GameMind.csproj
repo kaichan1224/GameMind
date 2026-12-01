@@ -7,12 +7,22 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <PackageId>GameMind</PackageId>
-    <Version>0.1.0-preview.1</Version>
-    <Description>Pure C# game AI framework: MCTS, self-play RL, neural networks and explainable AI. Zero dependencies, Unity/Godot/.NET.</Description>
+    <Version>0.1.0</Version>
+    <Description>Pure C# game AI framework: MCTS (Gumbel, ISMCTS, MCCFR), self-play reinforcement learning, neural networks and explainable AI. Zero dependencies; runs in Unity (Mono / IL2CPP / WebGL), Godot and .NET.</Description>
+    <Authors>GameMind contributors</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageTags>game-ai;mcts;alphazero;reinforcement-learning;neural-network;xai;unity</PackageTags>
+    <PackageProjectUrl>https://github.com/kaichan1224/GameMind</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/kaichan1224/GameMind</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>See CHANGELOG.md in the repository.</PackageReleaseNotes>
   </PropertyGroup>
   <ItemGroup>
     <!-- ソースの正は UPM パッケージ側。Unity 依存の Runtime/Unity は除外する -->
     <Compile Include="../../Packages/com.gamemind.core/Runtime/**/*.cs" Exclude="../../Packages/com.gamemind.core/Runtime/Unity/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

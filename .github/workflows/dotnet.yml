@@ -20,6 +20,8 @@ jobs:
       - name: Check Unity .meta files
         # git URL で導入したパッケージは読み取り専用で Unity が .meta を作れないため、全ファイルに固定 GUID の .meta が必要
         run: python3 tools/unity_meta.py --check
+      - name: Check package CHANGELOG is in sync
+        run: cmp CHANGELOG.md Packages/com.gamemind.core/CHANGELOG.md
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x

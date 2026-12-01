@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameMind.Benchmarks", "Game
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameMind.Cli", "GameMind.Cli\GameMind.Cli.csproj", "{D5487863-5590-4768-B6D1-E31E41D7C7FC}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GameMind.ApiDocs", "GameMind.ApiDocs\GameMind.ApiDocs.csproj", "{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -83,6 +85,18 @@ Global
 		{D5487863-5590-4768-B6D1-E31E41D7C7FC}.Release|x64.Build.0 = Release|Any CPU
 		{D5487863-5590-4768-B6D1-E31E41D7C7FC}.Release|x86.ActiveCfg = Release|Any CPU
 		{D5487863-5590-4768-B6D1-E31E41D7C7FC}.Release|x86.Build.0 = Release|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Debug|x64.Build.0 = Debug|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Debug|x86.Build.0 = Debug|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Release|x64.ActiveCfg = Release|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Release|x64.Build.0 = Release|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Release|x86.ActiveCfg = Release|Any CPU
+		{C8FEB69D-5A49-4EFE-BA71-8378D95E7F1B}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
