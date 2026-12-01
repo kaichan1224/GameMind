@@ -1,0 +1,14 @@
+{
+  "name": "GameMind.Neural",
+  "rootNamespace": "GameMind",
+  "references": ["GameMind.Core"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": true
+}

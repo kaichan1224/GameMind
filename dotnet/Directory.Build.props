@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <!-- Unity 2021.3 がサポートする C# 9 に合わせる（file-scoped namespace・global using・record struct は使わない） -->
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <Deterministic>true</Deterministic>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

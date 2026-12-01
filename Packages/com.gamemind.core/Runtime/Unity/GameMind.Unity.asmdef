@@ -1,0 +1,14 @@
+{
+  "name": "GameMind.Unity",
+  "rootNamespace": "GameMind",
+  "references": ["GameMind.Core","GameMind.Search","GameMind.Neural","GameMind.Explainability"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

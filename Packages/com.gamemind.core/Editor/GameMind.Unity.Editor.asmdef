@@ -1,0 +1,10 @@
+{
+  "name": "GameMind.Unity.Editor",
+  "rootNamespace": "GameMind.Unity.Editor",
+  "references": ["GameMind.Core","GameMind.Search","GameMind.Neural","GameMind.Unity"],
+  "includePlatforms": ["Editor"],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "autoReferenced": true,
+  "noEngineReferences": false
+}

@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>GameMind</AssemblyName>
+    <RootNamespace>GameMind</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageId>GameMind</PackageId>
+    <Version>0.1.0-preview.1</Version>
+    <Description>Pure C# game AI framework: MCTS, self-play RL, neural networks and explainable AI. Zero dependencies, Unity/Godot/.NET.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- ソースの正は UPM パッケージ側。Unity 依存の Runtime/Unity は除外する -->
+    <Compile Include="../../Packages/com.gamemind.core/Runtime/**/*.cs" Exclude="../../Packages/com.gamemind.core/Runtime/Unity/**" />
+  </ItemGroup>
+</Project>

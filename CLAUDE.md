@@ -1,0 +1,25 @@
+# GameMind 開発ルール
+
+設計書：`docs/design/GameMind-design.html`。実装の経過：`docs/progress.md`（索引）と `docs/progress/*.md`（マイルストーンごと）。
+
+## コードの置き場所
+- ランタイムのソースの正は `Packages/com.gamemind.core/Runtime/<Layer>/`。`dotnet/GameMind/GameMind.csproj` がそれを glob で取り込む（Unity 依存の `Runtime/Unity` は除外）。新しいファイルは置くだけでよく、csproj を編集しない。
+- 層：Core ← Search / Neural ← Training / Explainability ← Unity。逆向きの参照は禁止。Search は Neural を参照しない。
+- Unity では層ごとに別アセンブリになる。**層をまたぐアクセスは public のみ**（`internal` は同じ層の中だけ）。
+- サンプルとテスト用ゲームは `dotnet/GameMind.Samples/`、テストは `dotnet/GameMind.Tests/<Layer>/`。
+
+## 言語・互換性
+- C# 9（Unity 2021.3 に合わせる）。file-scoped namespace、global using、record struct、`required` は使わない。
+- netstandard2.1 のみ。`unsafe`、Reflection.Emit、`dynamic`、ネイティブ DLL、外部パッケージを使わない（テスト・ベンチマーク・CLI を除く）。
+- 乱数は `IRng`（`Xoshiro256`）だけ。`System.Random`・`UnityEngine.Random`・時刻を使わない。
+- 公開 API には日本語の XML ドキュメントコメントを付ける。
+
+## 性能（設計書 8 章）
+- ホットパス（探索ループ、テンソル演算、自己対戦）でヒープ割り当てをしない。LINQ・ラムダのキャプチャ・ボクシング・インターフェース経由の foreach を使わない。バッファは `ActionBuffer<T>` や配列を使い回す。
+- データは配列上の構造体（SoA）と整数インデックスで持つ。ルールと評価器はジェネリック型引数で受け取る。
+- 速さの主張はベンチマーク（`dotnet/GameMind.Benchmarks`）で裏付ける。
+
+## 作業の進め方
+- 作業したら `docs/progress/<マイルストーン>.md` に、やったこと・判断とその理由・テスト結果・残課題を追記する。並行作業との衝突を避けるため、`docs/progress.md`（索引）は 1 行追加するだけにする。
+- テスト：`cd dotnet && dotnet test GameMind.sln -c Release` が全件通ること。
+- コミットメッセージは英語、本文に必要なら日本語可。

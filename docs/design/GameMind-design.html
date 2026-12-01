@@ -1,0 +1,865 @@
+<title>GameMind 設計書</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=JetBrains+Mono:wght@400;600&family=Zen+Kaku+Gothic+New:wght@700;900&display=swap">
+<style>
+/* Layout: 盤面のグリッドを思わせる左目次＋本文の2カラム。藍＝共通基盤、琥珀＝ゲームごとに書く部分、という色の意味を全図で統一する */
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --sunk: #eceff4;
+  --fg: #1b2230;
+  --muted: #5b6577;
+  --line: #d6dbe4;
+  --core: #2d4f86;        /* 共通基盤（GameMind が提供） */
+  --core-soft: #e3eaf6;
+  --game: #b7791f;        /* ゲーム側が書く部分 */
+  --game-soft: #f8edd9;
+  --host: #3f7f6e;        /* ホスト（Unity / CLI / Godot） */
+  --host-soft: #def0ea;
+  --ok: #2f7d4f;
+  --warn: #a2561d;
+  --code-bg: #f0f2f6;
+  --font-display: "Zen Kaku Gothic New", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --font-body: "IBM Plex Sans JP", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10141b; --surface: #171c25; --sunk: #1e2430; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2c3442;
+    --core: #8fb0e6; --core-soft: #1e2b42; --game: #e2a958; --game-soft: #3a2c16; --host: #7cc4ae; --host-soft: #193229;
+    --ok: #6cc48f; --warn: #e49a5d; --code-bg: #1b212c; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10141b; --surface: #171c25; --sunk: #1e2430; --fg: #e4e8ef; --muted: #9aa4b5; --line: #2c3442;
+  --core: #8fb0e6; --core-soft: #1e2b42; --game: #e2a958; --game-soft: #3a2c16; --host: #7cc4ae; --host-soft: #193229;
+  --ok: #6cc48f; --warn: #e49a5d; --code-bg: #1b212c; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15.5px; line-height: 1.8; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 40px 96px; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 48px; }
+@media (max-width: 900px) { .wrap { grid-template-columns: minmax(0, 1fr); gap: 24px; } nav.toc { position: static !important; } }
+nav.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); align-self: start; font-size: 13px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: s; }
+nav.toc a { color: var(--muted); text-decoration: none; display: block; padding: 3px 10px; border-left: 2px solid var(--line); }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--core); border-left-color: var(--core); outline: none; }
+nav.toc .label { font-family: var(--font-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+main { min-width: 0; }
+header.doc { border-bottom: 1px solid var(--line); padding-bottom: 28px; margin-bottom: 12px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--core); }
+h1 { font-family: var(--font-display); font-weight: 900; font-size: clamp(30px, 5vw, 46px); line-height: 1.25; margin: 8px 0 12px; text-wrap: balance; }
+h2 { font-family: var(--font-display); font-weight: 900; font-size: 26px; line-height: 1.35; margin: 0 0 14px; text-wrap: balance; display: flex; gap: 12px; align-items: baseline; }
+h2 .no { font-family: var(--font-mono); font-size: 14px; font-weight: 600; color: var(--core); }
+h3 { font-family: var(--font-display); font-weight: 700; font-size: 18px; margin: 32px 0 8px; text-wrap: balance; }
+section { padding-top: 48px; scroll-margin-top: 16px; }
+p { margin: 0 0 14px; max-width: 72ch; }
+.lead { font-size: 17px; color: var(--muted); max-width: 66ch; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: 13px; color: var(--muted); font-family: var(--font-mono); margin-top: 16px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; margin: 18px 0 0; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.sw.core { background: var(--core); } .sw.game { background: var(--game); } .sw.host { background: var(--host); }
+code, pre { font-family: var(--font-mono); font-size: 13px; }
+:not(pre) > code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre.code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; overflow-x: auto; line-height: 1.6; margin: 0 0 18px; }
+pre.code .c { color: var(--muted); }
+pre.code .k { color: var(--core); font-weight: 600; }
+pre.code .g { color: var(--game); font-weight: 600; }
+.tbl { overflow-x: auto; margin: 6px 0 20px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.6; }
+th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; letter-spacing: .04em; color: var(--muted); font-weight: 500; background: var(--sunk); white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td.id { font-family: var(--font-mono); font-size: 12.5px; color: var(--core); white-space: nowrap; }
+.pill { display: inline-block; font-size: 11.5px; font-family: var(--font-mono); padding: 1px 8px; border-radius: 99px; white-space: nowrap; }
+.pill.must { background: var(--core-soft); color: var(--core); }
+.pill.should { background: var(--sunk); color: var(--muted); }
+.pill.new { background: var(--game-soft); color: var(--game); }
+.pill.ok { background: var(--host-soft); color: var(--ok); }
+.pill.no { background: var(--sunk); color: var(--warn); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin: 8px 0 20px; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.box h4 { margin: 0 0 6px; font-size: 15px; font-family: var(--font-display); }
+.box p, .box ul { font-size: 14px; margin: 0; }
+.box ul { padding-left: 18px; }
+.box.game { border-color: color-mix(in srgb, var(--game) 45%, var(--line)); }
+.box.core { border-color: color-mix(in srgb, var(--core) 45%, var(--line)); }
+.principles { display: grid; gap: 12px; margin: 8px 0 20px; }
+.principle { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; padding: 14px 0; border-top: 1px solid var(--line); }
+.principle .n { font-family: var(--font-mono); font-weight: 600; color: var(--core); font-size: 14px; padding-top: 2px; }
+.principle.added .n { color: var(--game); }
+.principle h4 { margin: 0 0 4px; font-family: var(--font-display); font-size: 16px; }
+.principle p { margin: 0; font-size: 14.5px; }
+.figure { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin: 10px 0 8px; overflow-x: auto; }
+.figure svg { display: block; min-width: 720px; width: 100%; height: auto; }
+.caption { font-size: 13px; color: var(--muted); margin: 0 0 22px; }
+svg text { font-family: var(--font-body); }
+svg .t { fill: var(--fg); font-size: 14px; font-weight: 700; }
+svg .s { fill: var(--muted); font-size: 11.5px; }
+svg .m { fill: var(--muted); font-size: 11px; font-family: var(--font-mono); }
+svg .bcore { fill: var(--core-soft); stroke: var(--core); stroke-width: 1.2; }
+svg .bgame { fill: var(--game-soft); stroke: var(--game); stroke-width: 1.2; }
+svg .bhost { fill: var(--host-soft); stroke: var(--host); stroke-width: 1.2; }
+svg .arrow { stroke: var(--muted); stroke-width: 1.4; fill: none; }
+svg .arrow-g { stroke: var(--game); stroke-width: 1.4; fill: none; stroke-dasharray: 5 4; }
+svg .ah { fill: var(--muted); }
+svg .ahg { fill: var(--game); }
+svg .lane { fill: var(--sunk); stroke: none; }
+.steps { list-style: none; padding: 0; margin: 8px 0 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; counter-reset: st; }
+.steps li { counter-increment: st; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: 13.5px; line-height: 1.6; min-width: 0; }
+.steps li::before { content: counter(st); font-family: var(--font-mono); font-weight: 600; color: var(--core); display: block; font-size: 12px; }
+.steps li b { display: block; font-size: 14.5px; margin-bottom: 2px; }
+.checklist { list-style: none; padding: 0; margin: 8px 0 20px; display: grid; gap: 8px; }
+.checklist li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; font-size: 14.5px; }
+.checklist li::before { content: "✓"; color: var(--ok); font-weight: 700; }
+.checklist.x li::before { content: "×"; color: var(--warn); }
+.tree { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; overflow-x: auto; line-height: 1.6; font-size: 13px; margin: 0 0 18px; }
+.tree .d { color: var(--core); font-weight: 600; }
+.tree .c { color: var(--muted); }
+.milestones { display: grid; gap: 0; margin: 8px 0 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.ms { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 14px 18px; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.65; }
+.ms:first-child { border-top: 0; }
+.ms .k { font-family: var(--font-mono); font-weight: 600; color: var(--core); }
+.ms h4 { margin: 0 0 4px; font-size: 15px; font-family: var(--font-display); }
+.ms ul { margin: 0; padding-left: 18px; }
+.ms .done { color: var(--muted); }
+.ms .done b { color: var(--fg); font-weight: 500; }
+@media (max-width: 720px) { .ms { grid-template-columns: 48px minmax(0, 1fr); } .ms .done { grid-column: 2; } }
+.note { border-left: 3px solid var(--game); background: var(--game-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; font-size: 14px; margin: 6px 0 20px; max-width: 80ch; }
+.note b { color: var(--game); }
+pre.mermaid { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; overflow-x: auto; margin: 10px 0 8px; }
+a { color: var(--core); }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+html { scroll-behavior: smooth; }
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="目次">
+  <div class="label">Contents</div>
+  <ol>
+    <li><a href="#purpose">1. 目的</a></li>
+    <li><a href="#scope">2. 適用範囲</a></li>
+    <li><a href="#requirements">3. 要求仕様</a></li>
+    <li><a href="#principles">4. 設計原則</a></li>
+    <li><a href="#architecture">5. 全体図</a></li>
+    <li><a href="#api">6. API 仕様</a></li>
+    <li><a href="#unity">7. Unity 統合</a></li>
+    <li><a href="#layers">8. 各層の設計・手法・性能</a></li>
+    <li><a href="#realgames">9. 実ゲーム AI からの知見</a></li>
+    <li><a href="#repo">10. パッケージ構成</a></li>
+    <li><a href="#quality">11. 品質保証</a></li>
+    <li><a href="#tradeoffs">12. トレードオフ</a></li>
+    <li><a href="#plan">13. 実装計画</a></li>
+    <li><a href="#open">14. 未決事項</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="doc">
+  <div class="eyebrow">Design Document · v0.3 draft</div>
+  <h1>GameMind 設計書</h1>
+  <p class="lead">ルールを書けば、強くて説明できる AI が手に入る。Unity で作られた pure C# ロジックのゲームに後付けできる、非リアルタイムゲーム向けのオープンソース AI 基盤の目的・仕様・設計・実装計画をまとめます。</p>
+  <div class="meta"><span>2026-12-01</span><span>netstandard2.1</span><span>外部依存 0</span><span>Unity 2021.3 LTS+ / .NET 8 / Godot 4 C#</span></div>
+  <div class="legend" aria-label="図の色の意味">
+    <span><i class="sw core"></i>GameMind が提供する共通基盤</span>
+    <span><i class="sw game"></i>ゲーム側が書く部分</span>
+    <span><i class="sw host"></i>実行ホスト（Unity・CLI など）</span>
+  </div>
+  <div class="note" style="margin-top:20px"><b>v0.3 の変更点。</b> ポケモン対戦などの実ゲームを対象にした大規模 AI エージェント研究（2025〜2026年）の知見を反映し、オフライン学習、信念モデル、ルート並列 MCTS などを追加しました（<a href="#realgames">9章</a>）。<br><b>v0.2 の変更点。</b> 学習は Unity の外の pure C# で行い、学習済みモデルを Unity に組み込む経路を標準として明記しました（<a href="#deploy">7章</a>）。探索・強化学習・深層学習に最新手法を採用し、各手法の出典と実装範囲をまとめました（<a href="#layers">8章</a>）。公式サンプルを五目並べ・ターン制コマンドバトル・ポーカーの3つにし、ポーカー向けに MCCFR を加えました（<a href="#repo">10章</a>）。内部を高性能にするためのパフォーマンス設計を追加しました（<a href="#performance">8章</a>）。それに合わせて要求仕様、テスト、トレードオフ、実装計画を更新しました。</div>
+</header>
+
+<!-- 1 -->
+<section id="purpose">
+  <h2><span class="no">01</span>目的</h2>
+  <p>ゲーム開発者が自分のゲームのルールを C# で記述するだけで、次の3つを同じ部品で得られるようにします。</p>
+  <div class="grid2">
+    <div class="box core"><h4>強い AI</h4><p>評価関数なしでも動く MCTS から始め、ヒューリスティック、自己対戦学習済みニューラルネットへと、探索コードを変えずに段階的に強くできる。</p></div>
+    <div class="box core"><h4>説明できる AI</h4><p>「なぜこの手か」「何が決め手か」を、探索統計・特徴帰属・反実仮想の3階層で返す。ヒント機能、観戦解説、バランス調整に使える。</p></div>
+    <div class="box core"><h4>どこでも動く AI</h4><p>外部依存ゼロの pure C#。Unity（Mono / IL2CPP / WebGL）、Godot C#、.NET のどれでも同じコードと同じ学習済みモデルが動く。</p></div>
+  </div>
+
+  <h3>元構想からの拡張点</h3>
+  <p>元の設計思想（約3,000行・5層・14テスト）はそのまま核に据えます。OSS として「Unity の既存ゲームに後付けできる」ことを満たすため、次を追加します。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>追加</th><th>理由</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill new">UPM / NuGet 配布</span></td><td>Unity は Package Manager（git URL・OpenUPM）、.NET と Godot は NuGet で同じソースを配る。</td></tr>
+      <tr><td><span class="pill new">Unity ホスト層</span></td><td>メインスレッドを止めずに思考させるランナー、WebGL 用のフレーム分割探索、設定の ScriptableObject 化。</td></tr>
+      <tr><td><span class="pill new">学習→組み込みの経路</span></td><td>Unity のゲームロジック asmdef を .NET 8 から参照して、エディタの外で自己対戦学習する。できたモデルを量子化・検証して書き出し、Unity にアセットとして組み込む。</td></tr>
+      <tr><td><span class="pill new">最新の探索・学習手法</span></td><td>Gumbel 探索、グラフ探索、MCTS-Solver、KataGo 系の学習効率化、Reanalyse、リーグ学習、畳み込み ResNet と最新の Transformer 構成、Muon、蒸留を採用する。</td></tr>
+      <tr><td><span class="pill new">ルール検証器</span></td><td><code>RulesValidator</code> が利用者の <code>IGameRules</code> 実装を自動検査する（Clone の独立性、決定性、情報漏れなど）。後付け導入で最も多い不具合を先に潰す。</td></tr>
+      <tr><td><span class="pill new">モデル形式と時間予算</span></td><td>バージョン付きバイナリ形式 <code>.gmm</code>、シミュレーション回数ではなくミリ秒での思考時間指定、難易度調整。</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>成功の基準</h3>
+  <ul class="checklist">
+    <li>ターン制・完全情報のゲームなら、既存の Unity プロジェクトに半日で MCTS AI を組み込める。</li>
+    <li>同じゲームロジックのコードが、Unity 実行時とヘッドレス学習で変更なしに共有される。</li>
+    <li>IL2CPP（iOS / Android / コンソール）と WebGL のビルドが追加設定なしで通る。</li>
+    <li>シード固定で探索・学習の結果が完全に再現できる。</li>
+    <li>サンプル3種（五目並べ・ターン制コマンドバトル・ポーカー）が、学習から Unity 組み込みまで同じエンジンで動く。</li>
+    <li>探索と推論が、定常状態でヒープ割り当てゼロ、かつマルチコアに比例して速くなる。</li>
+  </ul>
+</section>
+
+<!-- 2 -->
+<section id="scope">
+  <h2><span class="no">02</span>適用範囲</h2>
+  <p>「Unity で実装された pure C# ロジックを持つゲーム全て」を、エンジンが前提にできる具体的な条件に落とします。この4条件を満たすゲームはジャンルを問わず対象です。</p>
+  <div class="grid2">
+    <div class="box game"><h4>A. 状態を複製できる</h4><p>ゲーム状態を <code>Clone</code> で独立したコピーにできる。MonoBehaviour や GameObject に状態が散っている場合は、純粋なデータクラスに切り出す（<a href="#unity">7章</a>）。</p></div>
+    <div class="box game"><h4>B. 遷移が決定的</h4><p>状態・行動・乱数が同じなら結果も同じ。<code>UnityEngine.Random</code> や <code>Time</code> を使わず、渡された <code>IRng</code> だけを使う。</p></div>
+    <div class="box game"><h4>C. 行動を列挙できる</h4><p>各意思決定点で合法手が有限個。照準角度のような連続値は離散化する（例：15°刻み）。</p></div>
+    <div class="box game"><h4>D. 考えてから決める</h4><p>1回の意思決定に数十ミリ秒〜数秒を使える。毎フレームの反応が勝負のアクションゲームは対象外。</p></div>
+  </div>
+
+  <h3>ゲームの性質と表現方法</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>性質</th><th>例</th><th>GameMind での表現</th><th>状態</th></tr></thead>
+    <tbody>
+      <tr><td>ターン制</td><td>将棋、オセロ、三目並べ</td><td><code>GetActivePlayers</code> が1人を返す</td><td><span class="pill ok">対応</span></td></tr>
+      <tr><td>同時手番</td><td>コマンドバトル、じゃんけん</td><td>複数人を返し、<code>Step</code> に全員の行動を渡す</td><td><span class="pill ok">対応</span></td></tr>
+      <tr><td>確率要素</td><td>命中率、ダイス、ドロー</td><td><code>Step</code> 内で <code>IRng</code> を使う（木には入れない）</td><td><span class="pill ok">対応</span></td></tr>
+      <tr><td>不完全情報</td><td>手札、伏せ札、隠しステータス</td><td><code>Determinize</code> で観測者視点の状態をサンプリング</td><td><span class="pill ok">対応</span></td></tr>
+      <tr><td>N 人戦</td><td>4人麻雀、バトルロイヤル</td><td><code>PlayerCount</code> と報酬配列</td><td><span class="pill ok">対応</span></td></tr>
+      <tr><td>不規則な手番</td><td>素早さ順、連続行動、1ターン複数アクション</td><td><code>GetActivePlayers</code> が局面ごとに返す</td><td><span class="pill ok">対応</span></td></tr>
+      <tr><td>巨大な行動空間</td><td>SRPG の移動先×攻撃対象</td><td>行動を「移動→攻撃」の段階に分解（同じプレイヤーが続けて手番を持つ）</td><td><span class="pill ok">設計パターンで対応</span></td></tr>
+      <tr><td>連続値の行動</td><td>ターン制ゴルフの打球角度</td><td>利用者が離散化する</td><td><span class="pill should">条件付き</span></td></tr>
+      <tr><td>リアルタイム</td><td>アクション、格闘、FPS</td><td>対象外</td><td><span class="pill no">非対象</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 3 -->
+<section id="requirements">
+  <h2><span class="no">03</span>要求仕様</h2>
+  <h3>機能要件</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>ID</th><th>要件</th><th>優先度</th></tr></thead>
+    <tbody>
+      <tr><td class="id">FR-01</td><td>8メンバーの <code>IGameRules&lt;TState, TAction&gt;</code> を実装すれば、MCTS で対戦できる。ターン制・完全情報向けの基底クラスで実装量を減らせる。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-02</td><td>MCTS は PUCT（訪問数に応じた cPUCT）、FPU、min-max 正規化、LCB 最終選択、MCTS-Solver、グラフ探索、Progressive Widening、Open-Loop とチャンスノード、Decoupled と Regret Matching、Determinization（SO-ISMCTS）を備える（<a href="#layers">8章</a>）。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-03</td><td>Gumbel AlphaZero のルート選択（Gumbel-Top-k ＋ Sequential Halving ＋ completed Q）と改善方策を出力できる。葉のバッチ評価と仮想損失で並列探索できる。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-04</td><td>思考予算をシミュレーション回数・ミリ秒・両方の上限で指定できる。探索は途中で中断・再開できる（フレーム分割）。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-05</td><td>評価器を <code>IEvaluator</code> で差し替えられる：ランダムロールアウト、ヒューリスティック、ニューラルネット。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-06</td><td>ResNet（畳み込み）・ResMLP・Transformer を、バッチ対応の自前テンソル自動微分で学習・推論できる。WDL 価値ヘッド、補助ヘッド、AdamW と Muon、EMA 重みを備える。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-07</td><td>自己対戦学習（Gumbel AlphaZero 型）。Playout Cap Randomization、Reanalyse、対称性拡張、PFSP リーグ、SPRT 昇格判定、チェックポイントからの再開。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-08</td><td>学習済みモデルをバージョン付きバイナリ <code>.gmm</code>（fp32 / fp16 / int8）で保存し、Unity では ScriptedImporter でアセットとして、または <code>byte[]</code>・<code>Stream</code> から読み込める。互換性の指紋と検証用サンプルを持つ。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-15</td><td>学習は Unity の外（.NET 8）で行い、Unity では推論だけを行う経路を標準とする。Unity 側に学習用コードや追加ランタイムを必要としない（<a href="#deploy">7章</a>）。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-17</td><td>プレイログ（<code>.gmr</code>）からの模倣学習とオフライン強化学習。Unity 実行時のログ記録。強さ別の模倣による人間らしい難易度。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-18</td><td>信念モデル（<code>IBeliefModel</code>）による決定化、観測履歴トークン、ルート並列 MCTS、チャンス結果のグループ化、探索なしの方策モード。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-16</td><td>蒸留により、学習済みの大きなモデルからモバイル向けや難易度別の小さなモデルを作れる。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-09</td><td>説明3階層：探索の言語化、特徴帰属（IG・Shapley・Attention Rollout）、反実仮想。説明は構造化データで返し、文章化は差し替え可能（日本語・英語を同梱）。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-10</td><td><code>RulesValidator</code> が利用者のルール実装を自動検査し、問題を具体的な局面つきで報告する。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-11</td><td>Unity ホスト：メインスレッドを止めない非同期思考（<code>Task</code> と コルーチンの両方）、WebGL ではフレーム分割に自動切替。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-12</td><td>難易度調整：シミュレーション数、温度、方策ノイズ、意図的なミス率を1つの <code>Difficulty</code> 設定で指定。</td><td><span class="pill should">推奨</span></td></tr>
+      <tr><td class="id">FR-13</td><td>ヘッドレス学習 CLI（<code>gamemind train / distill / export / verify / arena / explain</code>）。利用者のロジックアセンブリを読み込んで学習する。</td><td><span class="pill must">必須</span></td></tr>
+      <tr><td class="id">FR-14</td><td>木の再利用：実際に指された手の部分木を次の探索に引き継ぐ（完全情報ゲームのみ）。</td><td><span class="pill should">推奨</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>非機能要件</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>ID</th><th>区分</th><th>要件</th></tr></thead>
+    <tbody>
+      <tr><td class="id">NFR-01</td><td>移植性</td><td>ランタイムは netstandard2.1 のみ。<code>unsafe</code>・Reflection.Emit・<code>dynamic</code>・ネイティブ DLL を使わない。IL2CPP と WebGL で動く。</td></tr>
+      <tr><td class="id">NFR-02</td><td>依存</td><td>外部パッケージ依存ゼロ（テストと CLI を除く）。Unity 依存はホスト層のアセンブリだけに閉じる。</td></tr>
+      <tr><td class="id">NFR-03</td><td>メモリ</td><td>探索ループは定常状態で1シミュレーションあたりのヒープ割り当てゼロを目標とする（ノードはプールから取る）。利用者の <code>Clone</code> による割り当ては除く。</td></tr>
+      <tr><td class="id">NFR-04</td><td>速度</td><td>行列積は SIMD（<code>Vector&lt;T&gt;</code>）と マルチスレッドで高速化する。目標：小型 ResMLP（隠れ層128×4ブロック）の推論がデスクトップ CPU で 1 回 50µs 以下。M3 で計測して確定する。</td></tr>
+      <tr><td class="id">NFR-05</td><td>再現性</td><td>乱数は自前の <code>IRng</code>（xoshiro256**）。<code>System.Random</code> は使わない（実装がランタイムごとに違うため）。</td></tr>
+      <tr><td class="id">NFR-06</td><td>スレッド</td><td>ネットは推論のみ複数スレッドで共有可。<code>Mcts</code>・評価器・<code>IRng</code> はスレッドごとに作る。違反はデバッグビルドで検出する。</td></tr>
+      <tr><td class="id">NFR-07</td><td>互換性</td><td>Semantic Versioning。公開インターフェースの破壊的変更はメジャー版でのみ行う。<code>.gmm</code> は形式バージョンを持ち、旧形式を読める。</td></tr>
+      <tr><td class="id">NFR-08</td><td>品質</td><td>各層に単体テスト。勾配の数値チェック、XAI の公理（完全性・効率性）、探索の正しさを CI で毎回検証する。</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- 4 -->
+<section id="principles">
+  <h2><span class="no">04</span>設計原則</h2>
+  <p>中心は「ゲームごとに変わるもの」と「変わらないもの」を厳密に分けることです。ゲームごとに変わるのはルールと盤面の数値化だけで、探索・学習・説明は共通部品として再利用します。原則1〜5は元の構想のまま、6〜8は OSS 化に伴って追加します。</p>
+  <div class="principles">
+    <div class="principle"><span class="n">P1</span><div><h4>ルールと知能を分離する</h4><p>ゲーム側は <code>IGameRules</code> を書くだけで、AI の賢さには関わらない。状態はただのデータ、ルールはステートレス。ゲーム本体のロジックをそのままシミュレーションに使うので、AI 専用の別実装と仕様ズレが生まれない。</p></div></div>
+    <div class="principle"><span class="n">P2</span><div><h4>複雑さを木に持ち込まない</h4><p>確率は Open-Loop、隠し情報は Determinization で探索木の外に出す。木は行動の列だけで分岐し、構造がゲームの種類に依存しない。</p></div></div>
+    <div class="principle"><span class="n">P3</span><div><h4>評価器を差し替え可能にする</h4><p>葉の評価は <code>IEvaluator</code>。ロールアウト → ヒューリスティック → ニューラルネットと、探索コードを変えずに強くする。</p></div></div>
+    <div class="principle"><span class="n">P4</span><div><h4>pure C# で完結させる</h4><p>自動微分も Transformer も自前実装。速度より移植性と確実性を優先する。</p></div></div>
+    <div class="principle"><span class="n">P5</span><div><h4>説明可能性を後付けにしない</h4><p><code>SearchResult</code> は最初から説明に必要な統計を持つ。説明層は読むだけで、外しても AI の挙動は変わらない。</p></div></div>
+    <div class="principle added"><span class="n">P6</span><div><h4>エンジンを知らない核、エンジンを知る薄い殻</h4><p>コアの asmdef はすべて <code>noEngineReferences: true</code>。Unity 固有の処理（スレッド、コルーチン、ScriptableObject）は <code>GameMind.Unity</code> だけに置く。Godot や .NET でも同じコアが動く理由はここにある。</p></div></div>
+    <div class="principle added"><span class="n">P7</span><div><h4>既存ゲームへの後付けを前提にする</h4><p>新規開発だけでなく、すでに動いている Unity ゲームに導入されることを主な使われ方と考える。基底クラス、アダプタの書き方、<code>RulesValidator</code> で導入時の手間と事故を減らす。</p></div></div>
+    <div class="principle added"><span class="n">P8</span><div><h4>決定性を契約にする</h4><p>乱数は必ず外から注入し、シード固定で探索・学習・説明が完全に再現できることをテストで保証する。バグ報告の再現、リプレイ、マルチプレイの同期にそのまま使える。</p></div></div>
+    <div class="principle added"><span class="n">P9</span><div><h4>外は読みやすく、中は速く</h4><p>公開 API はインターフェースで素直に設計し、探索ループやテンソル演算の内部はジェネリック特殊化、配列上の構造体、割り当てゼロ、SIMD、並列化で詰める。速さのために公開 API を複雑にしない。性能は必ずベンチマークで測って判断する（<a href="#performance">8章</a>）。</p></div></div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section id="architecture">
+  <h2><span class="no">05</span>全体図</h2>
+  <h3>レイヤー構成と依存関係</h3>
+  <div class="figure" role="img" aria-label="GameMind のレイヤー構成図">
+    <svg viewBox="0 0 860 470" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+        <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ahg"/></marker>
+      </defs>
+      <!-- your game -->
+      <rect x="10" y="20" width="190" height="430" rx="10" class="bgame"/>
+      <text x="26" y="48" class="t">あなたのゲーム</text>
+      <text x="26" y="68" class="m">MyGame.Logic.asmdef</text>
+      <rect x="24" y="90" width="162" height="62" rx="6" fill="var(--surface)" stroke="var(--game)"/>
+      <text x="36" y="114" class="t" style="font-size:12.5px">既存ロジック</text>
+      <text x="36" y="134" class="s">状態クラス・ルール処理</text>
+      <rect x="24" y="166" width="162" height="62" rx="6" fill="var(--surface)" stroke="var(--game)"/>
+      <text x="36" y="190" class="t" style="font-size:12.5px">IGameRules 実装</text>
+      <text x="36" y="210" class="s">8メンバー（必須）</text>
+      <rect x="24" y="242" width="162" height="62" rx="6" fill="var(--surface)" stroke="var(--game)"/>
+      <text x="36" y="266" class="t" style="font-size:12.5px">IHeuristic</text>
+      <text x="36" y="286" class="s">局面の点数（任意）</text>
+      <rect x="24" y="318" width="162" height="78" rx="6" fill="var(--surface)" stroke="var(--game)"/>
+      <text x="36" y="342" class="t" style="font-size:12.5px">IStateEncoder</text>
+      <text x="36" y="360" class="t" style="font-size:12.5px">IActionSpace</text>
+      <text x="36" y="380" class="s">学習するときだけ</text>
+      <text x="26" y="428" class="s">UnityEngine 参照なし</text>
+
+      <!-- hosts -->
+      <rect x="250" y="20" width="190" height="64" rx="8" class="bhost"/>
+      <text x="264" y="46" class="t">GameMind.Unity</text>
+      <text x="264" y="68" class="s">Runner・WebGL 分割・設定</text>
+      <rect x="455" y="20" width="190" height="64" rx="8" class="bhost"/>
+      <text x="469" y="46" class="t">GameMind.Cli</text>
+      <text x="469" y="68" class="s">train / arena / explain</text>
+      <rect x="660" y="20" width="190" height="64" rx="8" class="bhost"/>
+      <text x="674" y="46" class="t">Godot / .NET アプリ</text>
+      <text x="674" y="68" class="s">NuGet で直接参照</text>
+
+      <!-- training / explain -->
+      <rect x="250" y="130" width="290" height="84" rx="8" class="bcore"/>
+      <text x="266" y="156" class="t">Training</text>
+      <text x="266" y="178" class="s">SelfPlay · Reanalyse · AlphaZeroTrainer</text>
+      <text x="266" y="198" class="s">League（PFSP）· Arena（SPRT・Elo）· Distill</text>
+      <rect x="560" y="130" width="290" height="84" rx="8" class="bcore"/>
+      <text x="576" y="156" class="t">Explainability</text>
+      <text x="576" y="178" class="s">SearchExplainer · IntegratedGradients</text>
+      <text x="576" y="198" class="s">Shapley · AttentionRollout · Counterfactual</text>
+
+      <!-- search / neural -->
+      <rect x="250" y="252" width="290" height="84" rx="8" class="bcore"/>
+      <text x="266" y="278" class="t">Search</text>
+      <text x="266" y="300" class="s">PUCT · Gumbel · Solver · Graph · 並列</text>
+      <text x="266" y="320" class="s">Open-Loop · Regret Matching · ISMCTS</text>
+      <rect x="560" y="252" width="290" height="84" rx="8" class="bcore"/>
+      <text x="576" y="278" class="t">Neural</text>
+      <text x="576" y="300" class="s">Tensor 自動微分（SIMD）· ResNet · Transformer</text>
+      <text x="576" y="320" class="s">AdamW/Muon · NeuralEvaluator · .gmm</text>
+
+      <!-- core -->
+      <rect x="250" y="374" width="600" height="76" rx="8" class="bcore"/>
+      <text x="266" y="400" class="t">Core</text>
+      <text x="266" y="422" class="s">IGameRules · IEvaluator · IStateEncoder · IActionSpace · IRng · TurnBasedRules · RolloutEvaluator</text>
+      <text x="266" y="440" class="s">HeuristicEvaluator · ObjectPool · RulesValidator</text>
+
+      <!-- arrows: hosts -> training/explain -->
+      <path d="M345 84 V126" class="arrow" marker-end="url(#ah)"/>
+      <path d="M380 84 L650 126" class="arrow" marker-end="url(#ah)"/>
+      <path d="M550 84 L430 126" class="arrow" marker-end="url(#ah)"/>
+      <path d="M755 84 V126" class="arrow" marker-end="url(#ah)"/>
+      <!-- training -> search, neural -->
+      <path d="M360 214 V248" class="arrow" marker-end="url(#ah)"/>
+      <path d="M470 214 L620 248" class="arrow" marker-end="url(#ah)"/>
+      <!-- explain -> search, neural -->
+      <path d="M640 214 L490 248" class="arrow" marker-end="url(#ah)"/>
+      <path d="M760 214 V248" class="arrow" marker-end="url(#ah)"/>
+      <!-- search/neural -> core -->
+      <path d="M395 336 V370" class="arrow" marker-end="url(#ah)"/>
+      <path d="M705 336 V370" class="arrow" marker-end="url(#ah)"/>
+      <!-- game implements core -->
+      <path d="M200 412 H246" class="arrow-g" marker-end="url(#ahg)"/>
+      <text x="207" y="404" class="m">実装</text>
+      <!-- host uses game -->
+      <path d="M250 60 H204" class="arrow-g" marker-end="url(#ahg)"/>
+      <text x="207" y="52" class="m">参照</text>
+    </svg>
+  </div>
+  <p class="caption">矢印は「使う」関係で、循環はありません。Search は Neural を知らず、ニューラル評価器は Neural 層が Core の <code>IEvaluator</code> を実装して差し込みます。Explainability は探索結果とネットを読むだけです。</p>
+
+  <h3>1回のシミュレーション</h3>
+  <ol class="steps">
+    <li><b>決定化</b>観測者から見えない情報をサンプリングし、ルート局面の複製を作る。</li>
+    <li><b>選択</b>各手番プレイヤーが PUCT で行動を選んで木を下りる。同時手番では全員が独立に選ぶ。乱数はここで毎回振り直す。</li>
+    <li><b>評価</b>未展開の局面で評価器が事前確率と全プレイヤーの価値を返す。</li>
+    <li><b>展開</b>ノードに統計を作る。学習時はルートに Dirichlet ノイズを混ぜる。</li>
+    <li><b>逆伝播</b>経路上のすべての統計にプレイヤーごとの価値を加算する。</li>
+  </ol>
+  <p class="caption">予算（回数・時間）を使い切るまで繰り返し、最後に <code>SearchResult</code> を組み立てます。Gumbel 有効時は、ルートだけ Sequential Halving で候補を絞りながら予算を配分します。</p>
+
+  <h3>自己対戦学習のループ</h3>
+<pre class="mermaid">
+flowchart LR
+  A["自己対戦<br/>MCTS + 現行ネット"] --> B["サンプル記録<br/>観測・改善方策・最終結果"]
+  B --> C["学習<br/>AdamW・勾配クリップ"]
+  C --> D["評価<br/>旧モデルと対戦"]
+  D -- "勝率が閾値以上なら昇格" --> A
+</pre>
+  <p class="caption">「探索は直感より賢い」性質を使います。探索結果（Gumbel 時は改善方策）を教師にネットを学習させ、改善したネットでまた探索します。</p>
+</section>
+
+<!-- 6 -->
+<section id="api">
+  <h2><span class="no">06</span>API 仕様</h2>
+  <p>公開 API は名前空間 <code>GameMind</code> 配下に置きます。下はシグネチャの確定案で、実装時に XML ドキュメントコメントを付けます。</p>
+
+  <h3>ゲームルール（ゲーム側が実装）</h3>
+<pre class="code"><span class="k">public interface</span> <span class="g">IGameRules</span>&lt;TState, TAction&gt;
+{
+    <span class="k">int</span> PlayerCount { <span class="k">get</span>; }
+
+    <span class="c">// 独立したコピーを返す。探索のたびに呼ばれる。</span>
+    TState Clone(TState state);
+
+    <span class="c">// 今この局面で行動を選ぶプレイヤー。ターン制なら1人、同時手番なら複数。</span>
+    <span class="k">void</span> GetActivePlayers(TState state, ActionBuffer&lt;<span class="k">int</span>&gt; result);
+
+    <span class="c">// result は探索側が再利用するバッファ。割り当てを発生させない。</span>
+    <span class="k">void</span> GetLegalActions(TState state, <span class="k">int</span> player, ActionBuffer&lt;TAction&gt; result);
+
+    <span class="c">// 共同行動（GetActivePlayers の順）を適用し、state を破壊的に更新する。乱数は rng だけを使う。</span>
+    <span class="k">void</span> Step(TState state, ReadOnlySpan&lt;TAction&gt; jointAction, IRng rng);
+
+    <span class="k">bool</span> IsTerminal(TState state);
+
+    <span class="c">// 各プレイヤーの報酬（長さ PlayerCount）。終局でなければ途中打ち切り用の値。</span>
+    <span class="k">void</span> GetReturns(TState state, Span&lt;<span class="k">float</span>&gt; result);
+
+    <span class="c">// observer から見えない情報をもっともらしく埋めたコピー。完全情報なら Clone と同じ。</span>
+    TState Determinize(TState state, <span class="k">int</span> observer, IRng rng);
+}</pre>
+
+  <p>多くのゲームは基底クラスから始めれば、実装は4〜5メソッドで済みます。</p>
+<pre class="code"><span class="k">public sealed class</span> <span class="g">TicTacToeRules</span> : TurnBasedRules&lt;Board, <span class="k">int</span>&gt;
+{
+    <span class="k">public override int</span> PlayerCount =&gt; 2;
+    <span class="k">public override</span> Board Clone(Board s) =&gt; s.Copy();
+    <span class="k">protected override int</span> CurrentPlayer(Board s) =&gt; s.Turn;
+    <span class="k">protected override void</span> GetLegalActions(Board s, ActionBuffer&lt;<span class="k">int</span>&gt; r) { <span class="c">/* 空きマス */</span> }
+    <span class="k">protected override void</span> Apply(Board s, <span class="k">int</span> cell, IRng rng) { <span class="c">/* 着手して手番交代 */</span> }
+    <span class="k">public override bool</span> IsTerminal(Board s) =&gt; s.Winner != 0 || s.IsFull;
+    <span class="k">public override void</span> GetReturns(Board s, Span&lt;<span class="k">float</span>&gt; r) { <span class="c">/* 勝ち +1 / 負け -1 / 引分 0 */</span> }
+    <span class="c">// Determinize は TurnBasedRules が Clone で既定実装（完全情報）</span>
+}</pre>
+
+  <h3>学習用の変換（学習するときだけ実装）</h3>
+<pre class="code"><span class="k">public interface</span> <span class="g">IStateEncoder</span>&lt;TState&gt;
+{
+    EncoderShape Shape { <span class="k">get</span>; }   <span class="c">// Vector(n) か Tokens(maxTokens, tokenDim)</span>
+    <span class="c">// perspective から見える情報だけを書き込む。戻り値は使ったトークン数（Vector なら 1）。</span>
+    <span class="k">int</span> Encode(TState state, <span class="k">int</span> perspective, Span&lt;<span class="k">float</span>&gt; destination);
+}
+
+<span class="k">public interface</span> <span class="g">IActionSpace</span>&lt;TAction&gt;
+{
+    <span class="k">int</span> Size { <span class="k">get</span>; }               <span class="c">// 方策ヘッドの出力数</span>
+    <span class="k">int</span> ToIndex(TAction action);   <span class="c">// 0..Size-1。合法手以外はマスクされる</span>
+}</pre>
+
+  <h3>評価器（差し替え点）</h3>
+<pre class="code"><span class="k">public interface</span> <span class="k">IEvaluator</span>&lt;TState, TAction&gt;
+{
+    <span class="c">// 事前確率（アクティブプレイヤーごと、合法手の順）と全プレイヤーの価値 [-1, 1] を返す。</span>
+    <span class="k">void</span> Evaluate(<span class="k">in</span> EvaluationRequest&lt;TState, TAction&gt; request, EvaluationOutput output);
+}
+<span class="c">// 同梱: RolloutEvaluator, HeuristicEvaluator(IHeuristic), NeuralEvaluator(Network, IStateEncoder, IActionSpace)</span></pre>
+
+  <h3>探索して手を決める</h3>
+<pre class="code"><span class="k">var</span> rules = <span class="k">new</span> TicTacToeRules();
+<span class="k">var</span> agent = <span class="k">new</span> MctsAgent&lt;Board, <span class="k">int</span>&gt;(rules,
+    <span class="k">new</span> RolloutEvaluator&lt;Board, <span class="k">int</span>&gt;(rules),
+    <span class="k">new</span> SearchConfig { Budget = SearchBudget.Simulations(800), UseGumbel = <span class="k">true</span> });
+
+SearchResult&lt;<span class="k">int</span>&gt; result = agent.Search(board, player: 0, seed: 42);
+<span class="k">int</span> move = result.BestAction;
+
+<span class="c">// 説明に必要な統計はすべて result に入っている</span>
+<span class="k">foreach</span> (<span class="k">var</span> a <span class="k">in</span> result.Actions)   <span class="c">// Visits, MeanValue, Prior, ImprovedPolicy</span>
+    Console.WriteLine($<span class="g">"{a.Action}: {a.Visits} 回, 勝率 {a.WinRate:P0}"</span>);
+<span class="k">var</span> pv = result.PrincipalVariation;  <span class="c">// 想定進行</span></pre>
+
+  <h3>フレーム分割探索（WebGL・低スペック向け）</h3>
+<pre class="code"><span class="k">var</span> search = agent.BeginSearch(state, player: 1, seed: 7);
+<span class="k">while</span> (!search.IsComplete)
+{
+    search.Run(maxSimulations: 32);   <span class="c">// 1フレームで少しずつ進める</span>
+    <span class="k">yield return null</span>;
+}
+<span class="k">var</span> result = search.GetResult();</pre>
+
+  <h3>説明を得る</h3>
+<pre class="code"><span class="k">var</span> explanation = SearchExplainer.Explain(result);        <span class="c">// 構造化データ</span>
+<span class="k">string</span> text = <span class="k">new</span> JapaneseExplanationFormatter().Format(explanation);
+<span class="c">// 「炎魔法を選びました。次点の回復より勝率が 18pt 高い見込みです。…」</span>
+
+<span class="k">var</span> cf = Counterfactual.Run(agent, state, player: 1,
+    edit: s =&gt; s.Hero.Hp = 25);                          <span class="c">// 状態を書き換えて再探索</span>
+<span class="c">// cf.Original.BestAction = 炎魔法, cf.Modified.BestAction = 回復 → HP が決め手</span></pre>
+
+  <h3>ルール実装を検証する</h3>
+<pre class="code"><span class="k">var</span> report = RulesValidator.Run(rules, initialState, <span class="k">new</span> ValidatorOptions
+{
+    RandomGames = 500, Seed = 1,
+    Encoder = encoder,          <span class="c">// 指定すると情報漏れも検査</span>
+});
+report.ThrowIfFailed();          <span class="c">// 失敗時は再現用のシードと手順を含む</span></pre>
+</section>
+
+<!-- 7 -->
+<section id="unity">
+  <h2><span class="no">07</span>Unity 統合</h2>
+  <p>既存の Unity ゲームに GameMind を入れるときの標準形です。ゲームロジックを Unity から切り離した asmdef にまとめると、同じコードを Unity 実行時とヘッドレス学習の両方で使えます。</p>
+
+  <h3>導入前の整理（既存プロジェクト）</h3>
+  <ol class="steps">
+    <li><b>ロジックを asmdef に分ける</b><code>MyGame.Logic.asmdef</code> を作り <code>noEngineReferences</code> を有効にする。コンパイルが通れば Unity 非依存になっている。</li>
+    <li><b>状態をデータにする</b>MonoBehaviour に散った状態を、純粋なクラスか構造体に集める。表示側はそのデータを読むだけにする。</li>
+    <li><b>Unity 型を置き換える</b><code>Vector2Int</code> は自前の構造体、<code>Mathf</code> は <code>System.Math</code>、<code>UnityEngine.Random</code> は <code>IRng</code> へ。</li>
+    <li><b>ルールを包む</b>既存のロジックを呼ぶだけの <code>IGameRules</code> を書き、<code>RulesValidator</code> をテストで回す。</li>
+  </ol>
+  <div class="note"><b>Clone について。</b> 状態がオブジェクトの入れ子になっているゲームでは、手書きの <code>Clone</code> を推奨します。リフレクションによる汎用ディープコピーは遅く、IL2CPP のコード削除で壊れやすいため提供しません。<code>RulesValidator</code> が「複製を変更しても元が変わらないか」を検査します。</div>
+
+  <h3>実行時の流れ</h3>
+<pre class="mermaid">
+sequenceDiagram
+  participant G as ゲーム（MonoBehaviour）
+  participant R as GameMindRunner
+  participant W as ワーカー（スレッド / フレーム分割）
+  G->>R: SearchAsync(状態, 手番, 予算)
+  R->>R: 状態を Clone（以降ゲーム側は自由に描画を続ける）
+  R->>W: 探索を開始
+  W-->>R: SearchResult
+  R-->>G: メインスレッドで結果を返す
+  G->>G: 既存ロジックで BestAction を実行・演出
+</pre>
+<pre class="code"><span class="k">public class</span> <span class="g">EnemyBrain</span> : MonoBehaviour
+{
+    [SerializeField] GameMindSettings settings;   <span class="c">// ScriptableObject（予算・難易度・モデル）</span>
+    GameMindRunner&lt;BattleState, Command&gt; runner;
+
+    <span class="k">void</span> Awake() =&gt; runner = settings.CreateRunner(<span class="k">new</span> BattleRules());
+
+    <span class="k">async void</span> OnEnemyTurn(BattleState state)
+    {
+        <span class="k">var</span> result = <span class="k">await</span> runner.SearchAsync(state, player: 1, destroyCancellationToken);
+        battle.Execute(result.BestAction);
+    }
+}</pre>
+  <div class="tbl"><table>
+    <thead><tr><th>ビルド先</th><th>思考の実行方式</th><th>備考</th></tr></thead>
+    <tbody>
+      <tr><td>Editor / Standalone / Mono</td><td>ワーカースレッド（<code>Task.Run</code>）</td><td>自己対戦も並列実行可</td></tr>
+      <tr><td>IL2CPP（iOS・Android・コンソール）</td><td>ワーカースレッド</td><td>ジェネリクスは値型でも動くよう、仮想ジェネリックメソッドを避ける</td></tr>
+      <tr><td>WebGL</td><td>フレーム分割（1フレームあたり時間上限つき）</td><td>スレッドなしで自動切替</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="deploy">学習から Unity 組み込みまで</h3>
+  <p>学習は Unity の外の pure C#（.NET 8）で行い、できた学習済みモデルを Unity に組み込むのが標準の経路です。推論コードは学習側と同じ <code>GameMind.Neural</code> なので、Unity 内でも同じネットが同じ計算で動きます。追加の推論ランタイム（Sentis・ONNX Runtime など）は要りません。</p>
+<pre class="mermaid">
+flowchart LR
+  L["MyGame.Logic<br/>（Unity 非依存 asmdef）"] --> T["gamemind train<br/>.NET 8 で自己対戦学習"]
+  T --> D["gamemind distill<br/>モバイル用に小型化（任意）"]
+  T --> E["gamemind export<br/>量子化・検証データ付きで書き出し"]
+  D --> E
+  E --> M["model.gmm"]
+  M --> I["Unity: GmmImporter<br/>GameMindModel アセット化"]
+  I --> R["GameMindSettings に設定<br/>NeuralEvaluator で推論"]
+  L --> U["Unity のゲーム本体"]
+  R --> U
+</pre>
+  <ol class="steps">
+    <li><b>同じロジックで学習</b>CLI 用の csproj が <code>MyGame.Logic</code> のソースをリンク参照する。Unity 側と1行も違わないルールで自己対戦する。</li>
+    <li><b>書き出す</b><code>gamemind export</code> が重みを fp32・fp16・int8 のいずれかで保存し、互換性情報と検証用の入出力サンプルを同じファイルに入れる。</li>
+    <li><b>取り込む</b><code>.gmm</code> を Assets に置くと ScriptedImporter が <code>GameMindModel</code> アセットにする。読み込み時に形式と互換性を検査する。</li>
+    <li><b>使う</b><code>GameMindSettings</code> にモデルを指定すると、評価器が自動で <code>NeuralEvaluator</code> になる。Addressables やダウンロードした <code>byte[]</code> からも読める（モデルだけの配信更新）。</li>
+  </ol>
+  <h3>組み込み時の事故を防ぐ仕組み</h3>
+  <ul class="checklist">
+    <li><b>互換性の指紋：</b><code>.gmm</code> に、エンコーダの形（特徴数・トークン形状）、行動空間のサイズ、利用者が付ける <code>SchemaVersion</code> 文字列を保存する。ゲーム側の変更でずれたら、読み込み時に何が違うかを示してエラーにする。</li>
+    <li><b>推論の照合：</b>書き出し時の入力と出力のサンプル（既定32件）を同梱する。Unity の EditMode テストと <code>gamemind verify</code> で、Mono・IL2CPP の推論結果が許容誤差内で一致することを確かめる。</li>
+    <li><b>サイズと速度：</b>fp16 で約1/2、int8 で約1/4 のサイズになる。読み込み時に fp32 に戻して計算するので、推論コードは1種類で済む。</li>
+    <li><b>蒸留：</b>大きな教師ネットの方策と価値を小さな生徒ネットに学習させ、モバイル向けの軽いモデルを作る。難易度別の弱いモデルも同じ手順で作れる。</li>
+  </ul>
+<pre class="code"><span class="c"># .NET 側（Unity の外）</span>
+gamemind train   --rules MyGame.Logic.dll --config train.json --out runs/v3
+gamemind distill --teacher runs/v3/best.gmm --hidden 64 --blocks 3 --out runs/v3/mobile.gmm
+gamemind export  runs/v3/mobile.gmm --precision int8 --schema "battle-v2" --out Assets/AI/enemy.gmm</pre>
+<pre class="code"><span class="c">// Unity 側：アセットから（Inspector で指定）</span>
+[SerializeField] GameMindModel enemyModel;
+<span class="k">var</span> evaluator = enemyModel.CreateEvaluator(<span class="k">new</span> BattleEncoder(), <span class="k">new</span> BattleActionSpace());
+
+<span class="c">// またはダウンロードしたバイト列から</span>
+<span class="k">var</span> net = GmmSerializer.Load(bytes, expectedSchema: <span class="g">"battle-v2"</span>);</pre>
+  <p>エディタ内で少量の学習を回す機能も <code>GameMind.Unity.Editor</code> に用意しますが、動作確認用です。本格的な学習は CLI で行います。</p>
+</section>
+
+<!-- 8 -->
+<section id="layers">
+  <h2><span class="no">08</span>各層の設計・採用手法・性能</h2>
+
+  <h3 id="performance">パフォーマンス設計</h3>
+  <p>外側の API は読みやすいインターフェースで設計し、内側のホットパス（探索ループ、テンソル演算、自己対戦）はデータ配置と割り当てを徹底して詰めます。「きれいな設計」と「速さ」がぶつかる箇所では、公開 API を変えずに内部実装で速さを取ります。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>対象</th><th>手法</th><th>狙い</th></tr></thead>
+    <tbody>
+      <tr><td>呼び出し</td><td>探索器はルール・評価器を<b>ジェネリック型引数</b>で受け取る（<code>Mcts&lt;TState, TAction, TRules, TEval&gt;</code>）。ルールを <code>struct</code> で書けば JIT と IL2CPP が型ごとに特殊化し、インターフェース呼び出しが直接呼び出しとインライン化に変わる</td><td>1シミュレーションに数十回あるルール呼び出しの仮想呼び出しコストを消す</td></tr>
+      <tr><td>木の保存</td><td>ノードはクラスではなく、<b>配列上の構造体（SoA）</b>を整数インデックスで参照する。子の訪問回数・価値・事前確率はそれぞれ連続配列に並べる。最大ノード数を指定したプールを再利用する</td><td>GC 対象を作らない、選択ステップのキャッシュヒットを上げる</td></tr>
+      <tr><td>受け渡し</td><td>合法手・プレイヤー・報酬は呼び出し側が持つ再利用バッファ（<code>ActionBuffer&lt;T&gt;</code>・<code>Span&lt;T&gt;</code>）に書かせる。LINQ・クロージャ・ボクシング・<code>foreach</code> によるインターフェース列挙をホットパスで使わない</td><td>定常状態の割り当てゼロ（NFR-03）</td></tr>
+      <tr><td>並列探索</td><td>1つの木を複数スレッドで探索する。訪問数と価値は <code>Interlocked</code> で更新し、仮想損失で同じ枝に集中させない。展開は CAS で1スレッドだけが行う</td><td>コア数に比例した探索速度</td></tr>
+      <tr><td>推論のバッチ化</td><td>探索スレッドが集めた葉を評価キューにまとめ、一定数か一定時間でまとめて推論する。自己対戦では<b>複数の対局の葉を1バッチ</b>にする</td><td>CPU でも行列積の効率を高く保つ</td></tr>
+      <tr><td>行列積</td><td><code>Vector&lt;float&gt;</code> による SIMD、キャッシュに収まるブロック分割、重みの事前転置、<code>Parallel.For</code> による行の分割</td><td>pure C# で出せる最大限の GEMM 性能</td></tr>
+      <tr><td>テンソルのメモリ</td><td>推論は事前確保したワークスペースだけで計算する。学習はテープとバッファをステップごとに使い回す</td><td>推論中の割り当てゼロ、学習中の GC 停止を減らす</td></tr>
+      <tr><td>数値</td><td>float32 と <code>MathF</code>。乱数は xoshiro256** を構造体で持つ</td><td>double 演算や <code>System.Random</code> のロックを避ける</td></tr>
+      <tr><td>サンプルの実装</td><td>五目並べはビットボードと差分での勝敗判定、Zobrist ハッシュ。ポーカーは役判定のルックアップテーブル</td><td>利用者が真似できる高速なルール実装の手本にする</td></tr>
+    </tbody>
+  </table></div>
+  <p>性能は感覚ではなく計測で管理します。<code>GameMind.Benchmarks</code>（BenchmarkDotNet、開発時のみ）で、1秒あたりのシミュレーション数、推論のレイテンシとスループット、自己対戦の1時間あたり対局数を測ります。CI ではテストで割り当てゼロ（<code>GC.GetAllocatedBytesForCurrentThread</code>）を検証し、ベンチマークの結果をリリースごとに記録して性能の後退を見つけます。具体的な目標値は M2・M3 の初回計測で決めます。</p>
+
+  <h3>Core</h3>
+  <ul>
+    <li><b>状態は破壊的に更新する。</b>イミュータブルだと数十万回のシミュレーションで GC 負荷になるため。複製は <code>Clone</code> を呼ぶ箇所だけ。</li>
+    <li><b>行動は共同行動の配列。</b>ターン制は長さ1の特殊ケース。探索・学習・対戦のコードは分岐なしで両方に対応する。</li>
+    <li><b>行動型は値の等価性を持つ。</b><code>enum</code>・<code>int</code>・<code>readonly struct</code>（<code>IEquatable&lt;T&gt;</code> 実装）を推奨。検証器が <code>GetHashCode</code> の一貫性を検査する。</li>
+  </ul>
+
+  <p>「賢い AI」の強さは、探索・強化学習・ネットワークの3つの掛け算で決まります。各層で、強いゲーム AI の公開研究（AlphaZero・MuZero 系、KataGo、Leela Chess Zero など）で効果が確かめられた手法を採用します。どの手法も設定で切り替えられ、既定値はサンプルゲームでの比較実験で決めます。範囲の列は、0.1.0 で実装するものと、将来の拡張に回すものを示します。</p>
+
+  <h3>Search：探索</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>手法</th><th>出典</th><th>効果</th><th>範囲</th></tr></thead>
+    <tbody>
+      <tr><td>PUCT ＋ 訪問数に応じた cPUCT</td><td>AlphaZero / KataGo</td><td>ネットの事前確率で有望な手から読み、読みが深まるほど探索の幅を自動で広げる</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>First Play Urgency（親の価値から減算）</td><td>Leela Chess Zero</td><td>未訪問の手を楽観視しすぎない</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>min-max 価値正規化</td><td>MuZero (2020)</td><td>報酬スケールが任意でも係数を調整し直さずに済む</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>Gumbel ルート選択 ＋ Sequential Halving ＋ completed Q</td><td>Gumbel AlphaZero / MuZero (2022)</td><td>少ない探索回数でも方策改善を保証。改善方策をそのまま学習の教師にできる</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>LCB による最終手選択</td><td>Leela Chess Zero / KataGo</td><td>訪問が少なく価値がたまたま高い手を選ぶ事故を防ぐ</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>MCTS-Solver</td><td>Winands ほか (2008)</td><td>勝ち・負けが確定した局面を証明として伝播し、終盤の詰みを確実に読む</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>Monte-Carlo Graph Search</td><td>Czech ほか (2020)</td><td>手順違いで同じ局面に合流したとき読みを共有する（<code>IStateHasher</code> を実装した完全情報ゲーム）</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>Progressive Widening</td><td>Coulom (2007) / Sampled MuZero (2021)</td><td>数百〜数千手ある行動空間で、事前確率の高い手から段階的に候補を増やす</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>Open-Loop ／ 明示チャンスノード（選択式）</td><td>確率的計画法 / Stochastic MuZero (2022)</td><td>既定は Open-Loop。ダイスのように結果が少数で列挙できるなら、チャンスノードで期待値を正確に取る</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>Decoupled UCT ／ Regret Matching</td><td>同時手番 MCTS（Lisý ほか 2013）</td><td>同時手番の読み合いで、平均方策が混合戦略の均衡に近づく</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>SO-ISMCTS（Determinization）</td><td>Cowling ほか (2012)</td><td>隠し情報をゲーム非依存に扱う</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>葉のバッチ評価 ＋ 仮想損失による並列探索</td><td>Leela Chess Zero / WU-UCT (2020)</td><td>複数の葉をまとめて推論し、複数スレッドで1つの木を探索する</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>MCCFR（外部サンプリング ＋ Discounted CFR）</td><td>Lanctot ほか (2009) / Brown &amp; Sandholm (2019)</td><td>2人ゼロ和の不完全情報ゲームで均衡戦略に収束する。ブラフを含む混合戦略を学べる（<code>IInfoSetKey</code> を実装したゲーム）</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>MO-ISMCTS（相手の情報集合も木で扱う）</td><td>Cowling ほか (2012)</td><td>相手から見えない自分の手を考慮した読み</td><td><span class="pill should">将来</span></td></tr>
+    </tbody>
+  </table></div>
+  <p>ノードは配列ベースのプールに確保し、子の統計は連続したメモリに並べます。<code>SearchResult</code> は訪問回数・平均価値・事前確率・改善方策・相手の予測方策・最善応酬手順・証明済みの勝敗を保持し、説明層が再探索せずに理由を組み立てられるようにします。</p>
+
+  <h3>Training：強化学習</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>手法</th><th>出典</th><th>効果</th><th>範囲</th></tr></thead>
+    <tbody>
+      <tr><td>Gumbel 改善方策を教師にする</td><td>Gumbel AlphaZero (2022)</td><td>探索回数が少なくても正しい教師信号になり、学習が速く安定する</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>Playout Cap Randomization</td><td>KataGo (2019)</td><td>一部の手だけ本格的に探索して教師にし、残りは軽い探索で対局を進める。同じ計算量でデータ効率が上がる</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>Forced Playouts ＋ Policy Target Pruning</td><td>KataGo (2019)</td><td>見落としがちな手を最低限読ませつつ、教師からはその分を取り除く（PUCT 使用時）</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>Reanalyse</td><td>MuZero Reanalyse (2021)</td><td>古い対局データを最新ネットで探索し直し、教師を新しくする。自己対戦の回数を減らせる</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>価値教師の z / q 混合</td><td>Leela Chess Zero ほか</td><td>最終結果（z）と探索値（q）を混ぜ、勝敗の偶然によるノイズを減らす</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>補助ヘッド（相手方策予測 ＋ ゲーム定義の補助目標）</td><td>KataGo (2019)</td><td>学習信号を増やして表現学習を速める。補助目標は <code>IAuxiliaryTargets</code> で利用者が足せる</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>対称性によるデータ拡張</td><td>AlphaGo Zero (2017)</td><td>盤面の回転・反転など、<code>ISymmetry</code> で宣言した対称性でサンプルを増やす</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>合法手数に応じた Dirichlet ノイズ</td><td>KataGo</td><td>行動数がゲームごとに違っても探索の多様性を一定に保つ</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>PFSP リーグ学習</td><td>AlphaStar (2019)</td><td>相性（じゃんけん的な関係）があるゲームで、特定の戦法への偏りを防ぐ</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>SPRT による昇格判定 ＋ Elo 記録</td><td>Leela Chess Zero / Stockfish 開発</td><td>新モデルが本当に強いかを、必要最小限の対局数で統計的に判定する</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>蒸留</td><td>知識蒸留</td><td>大きな教師ネットからモバイル向けの小さなネットや難易度別モデルを作る</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>MuZero 型の学習済みダイナミクス</td><td>MuZero (2020) / EfficientZero V2 (2024)</td><td>ルールを書けないゲーム向けに、遷移そのものを学習する</td><td><span class="pill should">将来</span></td></tr>
+      <tr><td>ReBeL / Student of Games 系の信念状態探索</td><td>Brown ほか (2020) / Schmid ほか (2023)</td><td>ブラフが重要な不完全情報ゲームで均衡に近い戦略を学ぶ</td><td><span class="pill should">将来</span></td></tr>
+    </tbody>
+  </table></div>
+  <p>自己対戦は各プレイヤーが別々に探索し、自分の観測・方策教師・価値教師・補助目標をサンプルとして記録します。隠し情報のゲームではエンコーダが観測者視点でしか符号化しないため、ネットが見えない情報に頼ることはありません。自己対戦・学習・評価はそれぞれ別スレッドで回り、リプレイバッファ（固定長のリングバッファ）を介してつながります。学習の途中経過はチェックポイントとして保存し、中断しても再開できます。</p>
+
+  <h3>Neural：深層学習</h3>
+  <p>元の構想ではサンプルを1件ずつ逆伝播していましたが、強いモデルを現実的な時間で学習するため、バッチ次元を持つテンソル演算に作り替えます。行列積は <code>System.Numerics.Vector&lt;T&gt;</code> による SIMD と <code>Parallel.For</code> で高速化します。どちらも netstandard2.1 の標準機能で、IL2CPP でも動きます（SIMD 非対応の環境ではスカラー計算に落ちる）。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>ネットワーク</th><th>入力</th><th>向くゲーム</th><th>構造</th></tr></thead>
+    <tbody>
+      <tr><td>ResNet（畳み込み）</td><td>盤面のマス × チャンネル</td><td>格子盤のゲーム（オセロ、四目並べ、SRPG のマップ）</td><td>残差ブロック ＋ Global Pooling Bias（KataGo）で盤面全体の状況を各マスに伝える</td></tr>
+      <tr><td>ResMLP</td><td>盤面全体を1本のベクトル</td><td>小さく固定サイズの状態</td><td>Pre-Norm 残差ブロック ＋ GELU</td></tr>
+      <tr><td>Transformer</td><td>ユニット・カード・マスごとのトークン列</td><td>構成要素の集まり（パーティ、手札、部隊）</td><td>Pre-Norm（RMSNorm）、SwiGLU、QK-Norm、学習型／2次元位置埋め込み、CLS トークン</td></tr>
+    </tbody>
+  </table></div>
+  <div class="tbl"><table>
+    <thead><tr><th>要素</th><th>採用する手法</th><th>出典</th><th>範囲</th></tr></thead>
+    <tbody>
+      <tr><td>方策ヘッド</td><td>行動ロジット。合法手マスク付きのソフトマックス交差エントロピー（ソフト教師）</td><td>AlphaZero</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>価値ヘッド</td><td>2人ゲームは勝ち・引分・負けの3分類（WDL）、N 人戦は席相対の tanh</td><td>Leela Chess Zero</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>補助ヘッド</td><td>相手方策予測、ゲーム定義の補助目標</td><td>KataGo</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>最適化</td><td>AdamW（既定）、Muon（実験的、行列パラメータのみ）、勾配ノルムクリップ</td><td>Loshchilov &amp; Hutter (2019) / Muon (2024)</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>学習率</td><td>ウォームアップ ＋ コサイン減衰</td><td>一般的手法</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>重みの平均化</td><td>EMA 重みを推論・自己対戦用に使う</td><td>KataGo（SWA）ほか</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>保存形式</td><td>fp32 / fp16 / int8（行ごとのスケール）で保存し、読み込み時に fp32 に戻す</td><td>—</td><td><span class="pill must">0.1</span></td></tr>
+      <tr><td>int8 のまま推論</td><td>整数行列積による推論</td><td>—</td><td><span class="pill should">将来</span></td></tr>
+    </tbody>
+  </table></div>
+  <p>価値ヘッドの「席相対」は元の構想のまま維持します。k 番目の出力が「視点プレイヤーから k 席後ろのプレイヤー」の価値を表すので、N 人戦でも1回の推論で全員分が得られます。自動微分はテープ方式のリバースモードです。推論モードでは記録も勾配バッファも作らないため、複数スレッドで1つのネットを共有できます。バイアス・正規化層・埋め込みには重み減衰をかけません。</p>
+  <p><code>.gmm</code> 形式の中身は、マジック、形式バージョン、ネットワーク構成（JSON）、互換性の指紋、精度ごとの重み、検証用の入出力サンプルです。読み込み時に構成やエンコーダとの不一致を見つけ、何が違うかを示してエラーにします。</p>
+
+  <h3>Explainability</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>階層</th><th>答える問い</th><th>手法</th><th>使える評価器</th></tr></thead>
+    <tbody>
+      <tr><td>1. 探索の説明</td><td>なぜこの手か、次点と何が違うか</td><td>SearchExplainer：形勢、対比、直感と読みの乖離、相手の読み、想定進行</td><td>すべて</td></tr>
+      <tr><td>2. 特徴の帰属</td><td>盤面のどの要素が評価を動かしたか</td><td>Integrated Gradients（完全性誤差を返す）、Shapley（グループ化可）、Attention Rollout</td><td>ニューラル（Shapley は任意）</td></tr>
+      <tr><td>3. 反実仮想</td><td>その要素が違ったら判断は変わるか</td><td>Counterfactual：状態を書き換えて再探索</td><td>すべて</td></tr>
+    </tbody>
+  </table></div>
+  <p>説明は <code>Explanation</code> という構造化データで返し、文章化は <code>IExplanationFormatter</code> で差し替えます。ゲームの UI は数値をそのままグラフにしても、文章をヒントとして出してもよい作りです。</p>
+</section>
+
+<!-- 9 -->
+<section id="realgames">
+  <h2><span class="no">09</span>実ゲーム AI からの知見</h2>
+  <p>2025〜2026年に、市販の対戦ゲームを対象にした大規模な AI エージェントの研究がまとまって出ました。代表例がポケモンの対戦です。ポケモンの対戦は、同時手番、隠し情報（相手の技構成や持ち物）、乱数（命中・ダメージ幅）、長い履歴を併せ持ちます。GameMind のターン制コマンドバトルや、多くの商用ゲームとよく似た構造です。そこで得られた知見を、設計に次のように反映します。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>研究</th><th>分かったこと</th><th>GameMind への反映</th></tr></thead>
+    <tbody>
+      <tr><td><b>PokeAgent Challenge</b><br>NeurIPS 2025 コンペ、論文 2026</td><td>対戦部門では、専用の強化学習エージェントと探索ベースの手法が LLM エージェントを上回った。LLM は時間制限のもとで苦戦した。上位の一つ（Foul Play）は、ルート並列の MCTS とダメージ乱数のグループ化で状態空間を扱った</td><td>pure C# の専用 AI という基本方針を維持する。<b>ルート並列 MCTS</b>（スレッドごとに別の決定化）と、<b>チャンス結果のグループ化</b>（似た乱数結果を1つの枝にまとめる <code>IChanceOutcomes</code>）を追加する</td></tr>
+      <tr><td><b>Metamon</b><br>Grigsby ほか、RLC 2025</td><td>人間の対戦記録から再構成した大量の軌跡で、Transformer を模倣学習とオフライン強化学習で学習した。探索なしで、オンライン対戦で上位10%の人間に届いた。対戦の履歴を系列として読むことで、見えない情報を暗黙に推定している</td><td><b>オフライン学習</b>（プレイログからの模倣学習 → オフライン強化学習 → 自己対戦での追加学習）を追加する。Transformer エンコーダに<b>観測履歴のトークン</b>を入れられるようにする。端末の負荷を下げたいときは、<b>探索なしの方策だけのモード</b>でも動かせる</td></tr>
+      <tr><td><b>PokéChamp</b><br>Karten ほか、ICML 2025</td><td>LLM を候補手の提案・相手の行動予測・局面評価に使った minimax 探索。相手のモデル化には、大量の対戦データから得た行動頻度を使った</td><td>決定化を一様ランダムから<b>信念モデル</b>（<code>IBeliefModel</code>）に置き換えられるようにする。使用率などの統計、または学習した隠し情報予測ヘッドから、相手の見えない情報をもっともらしくサンプリングする。外部の LLM を事前確率や説明文の生成に使うためのアダプタ用インターフェースも定義する（コアには入れない）</td></tr>
+      <tr><td><b>VGC-Bench</b><br>2025</td><td>チーム構成の多様さに対して汎化する方策を作るのが難しい。集団ベースの学習が有効</td><td>リーグ学習で、相手の構成（チーム・デッキ）を多様にサンプリングする設定を持つ</td></tr>
+      <tr><td><b>Obscuro</b><br>Zhang &amp; Sandholm、2025</td><td>不完全情報ゲームの探索手法で、霧の中のチェス（Fog of War Chess）で人間のトップを上回った</td><td>MO-ISMCTS と並ぶ将来の不完全情報探索の候補として記録する（0.1 では実装しない）</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>追加する仕組み</h3>
+  <div class="grid2">
+    <div class="box core"><h4>オフライン学習</h4><p>Unity の実行時に <code>GameMindRecorder</code> がプレイヤーの対戦ログを記録する（<code>.gmr</code> 形式）。CLI の <code>gamemind offline</code> がログから模倣学習とオフライン強化学習を行い、その後の自己対戦学習の初期値にする。プレイテストのログがあれば、自己対戦だけより早く強くなる。</p></div>
+    <div class="box core"><h4>人間らしい難易度</h4><p>ログをプレイヤーの強さ別に分けて模倣学習すると、「初心者らしい」「上級者らしい」AI が作れる。探索回数を減らして弱くする方法より、不自然なミスが少ない。</p></div>
+    <div class="box core"><h4>信念モデルと履歴</h4><p><code>IBeliefModel</code> で、相手の見えない情報を観測履歴から推定してサンプリングする。統計による実装と、ネットの補助ヘッドによる実装を同梱する。コマンドバトルのサンプルで、相手の技構成の推定に使う。</p></div>
+    <div class="box core"><h4>並列化とチャンスのまとめ方</h4><p>ツリー並列（仮想損失）に加え、ルート並列を選べる。不完全情報のゲームでは、ルート並列のほうがスレッドごとに違う決定化を試せて有利な場合がある。乱数結果は <code>IChanceOutcomes</code> でグループ化して枝の数を抑える。</p></div>
+  </div>
+  <p>サンプルのターン制コマンドバトルは、この知見に合わせて設計を広げます。オリジナルのゲームとして、交代あり、相手の技構成は使われるまで見えない、ダメージに乱数の幅がある、というルールにします。</p>
+</section>
+
+<!-- 10 -->
+<section id="repo">
+  <h2><span class="no">10</span>パッケージ構成</h2>
+  <p>1つのリポジトリから UPM パッケージと NuGet パッケージを配ります。ソースは UPM パッケージのフォルダに置き、.NET 側の csproj はそれを参照するだけにして二重管理を避けます。</p>
+<pre class="tree"><span class="d">GameMind/</span>
+├── <span class="d">Packages/com.gamemind.core/</span>      <span class="c"># UPM パッケージ本体（ソースの正）</span>
+│   ├── package.json
+│   ├── <span class="d">Runtime/</span>
+│   │   ├── <span class="d">Core/</span>          GameMind.Core.asmdef        <span class="c"># noEngineReferences</span>
+│   │   ├── <span class="d">Search/</span>        GameMind.Search.asmdef
+│   │   ├── <span class="d">Neural/</span>        GameMind.Neural.asmdef
+│   │   ├── <span class="d">Training/</span>      GameMind.Training.asmdef
+│   │   ├── <span class="d">Explainability/</span> GameMind.Explainability.asmdef
+│   │   └── <span class="d">Unity/</span>         GameMind.Unity.asmdef       <span class="c"># Unity 依存はここだけ</span>
+│   ├── <span class="d">Editor/</span>            GameMind.Unity.Editor.asmdef <span class="c"># GmmImporter・推論照合</span>
+│   ├── <span class="d">Samples~/</span>          <span class="c"># Gomoku / CommandBattle / Poker（Unity シーン付き）</span>
+│   └── <span class="d">Tests/</span>             <span class="c"># Unity Test Runner 用（EditMode）</span>
+├── <span class="d">dotnet/</span>
+│   ├── GameMind.sln
+│   ├── <span class="d">GameMind/</span>          GameMind.csproj             <span class="c"># netstandard2.1、Runtime/ を参照 → NuGet</span>
+│   ├── <span class="d">GameMind.Samples/</span>  <span class="c"># 五目並べ・コマンドバトル・ポーカー・テスト用小ゲーム</span>
+│   ├── <span class="d">GameMind.Tests/</span>    <span class="c"># xUnit、net8.0</span>
+│   ├── <span class="d">GameMind.Benchmarks/</span> <span class="c"># BenchmarkDotNet（開発時のみ）</span>
+│   └── <span class="d">GameMind.Cli/</span>      <span class="c"># dotnet tool: train / distill / export / verify / arena / explain</span>
+├── <span class="d">UnityProject/</span>          <span class="c"># サンプルシーンと IL2CPP / WebGL 検証用</span>
+├── <span class="d">docs/</span>                  <span class="c"># 導入ガイド・API リファレンス</span>
+├── .github/workflows/   <span class="c"># dotnet test、Unity コンパイル検証</span>
+├── LICENSE              <span class="c"># MIT（案）</span>
+└── README.md / README.ja.md</pre>
+
+  <h3>サンプルゲーム</h3>
+  <p>公式サンプルは、性質の違う3つのゲームです。3つとも同じエンジンで「ルール実装 → MCTS → 学習 → 説明 → Unity 組み込み」まで通します。三目並べとじゃんけんは、テスト専用の小さなゲームとして別に持ちます。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>サンプル</th><th>検証する性質</th><th>主に使う手法</th><th>受け入れ基準</th></tr></thead>
+    <tbody>
+      <tr><td><b>五目並べ</b><br>15×15、5連以上で勝ち</td><td>完全情報、225手の大きな行動空間、深い戦術</td><td>ResNet（畳み込み）、8方向の対称性拡張、MCTS-Solver、グラフ探索、Zobrist ハッシュ、ビットボード</td><td>学習後のネットが同じ探索回数の純 MCTS に大きく勝ち越す。戦術問題集（四三・四追いの勝ち筋）で正解手を見つける</td></tr>
+      <tr><td><b>ターン制コマンドバトル</b><br>オリジナル、3対3、交代あり</td><td>素早さ順の不規則な手番、命中率・ダメージ幅などの確率、行動の段階分解（技 → 対象）、使われるまで見えない相手の技構成</td><td>Transformer（ユニット＋履歴トークン）、信念モデル、チャンス結果のグループ化、ルート並列、オフライン学習、反実仮想</td><td>回復・集中攻撃・弱点を突くといった意図のある行動を選ぶ。反実仮想で「HP が低ければ回復に変わる」を再現</td></tr>
+      <tr><td><b>ポーカー</b><br>ヘッズアップ・リミット・テキサスホールデム</td><td>隠し手札、確率、2人ゼロ和、ブラフ</td><td>MCCFR（Leduc で厳密検証）、SO-ISMCTS ＋ ネット（比較用）</td><td>Leduc Hold'em で MCCFR の可搾取量が理論どおり減少する。リミットホールデムで、固定戦略のボット（常にコール、手役だけで判断など）に勝ち越す</td></tr>
+    </tbody>
+  </table></div>
+  <div class="note"><b>ポーカーについて。</b> 元の構想の Determinization（SO-ISMCTS）は「相手の行動から手札を推理する」ことができず、ブラフが本質のポーカーでは弱くなります。そこで、情報集合ごとの後悔を学ぶ MCCFR（外部サンプリング、Discounted CFR の重み付け）を 0.1 の探索手法に加えます。リミットホールデムはカードの抽象化（手の強さによるバケット分け）をして MCCFR で解きます。同じゲームで ISMCTS 系と比べられるようにして、手法の限界も見える形にします。</div>
+</section>
+
+<!-- 10 -->
+<section id="quality">
+  <h2><span class="no">11</span>品質保証</h2>
+  <p>元の14テスト（勾配の数値チェック、探索の正しさ、XAI の公理性など）を引き継ぎ、層ごとに拡張します。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>層</th><th>主なテスト</th></tr></thead>
+    <tbody>
+      <tr><td>Core</td><td>IRng のシード再現性と分布、TurnBasedRules の既定実装、RulesValidator が意図的に壊したルールを検出できること</td></tr>
+      <tr><td>Search</td><td>三目並べで必勝手・必須の受けを見つける、Gumbel 64 回で勝ち手、Solver が詰みを証明、グラフ探索で合流局面を共有、Regret Matching でじゃんけんの平均方策が均等に近づく、隠し情報で観測者に見えない情報を使わない、並列探索と逐次探索の強さが同等、シード固定で結果が一致、定常状態で割り当てゼロ</td></tr>
+      <tr><td>Neural</td><td>全演算（畳み込み・注意機構・正規化を含む）の勾配をパラメータと入力の両方で数値微分と照合、SIMD 版とスカラー版の結果一致、推論モードで記録が残らない、<code>.gmm</code> の往復で出力が一致、fp16・int8 の量子化誤差が許容範囲内、互換性の指紋の不一致を検出</td></tr>
+      <tr><td>Training</td><td>三目並べの自己対戦で方策がほぼ最善手に収束、対称性拡張が正しい行動の対応を保つ、Reanalyse で教師が更新される、SPRT が既知の強さの差を正しく判定、蒸留後の生徒が教師の手と高い一致率を示す、チェックポイントから再開して同じ結果</td></tr>
+      <tr><td>Explainability</td><td>IG の完全性誤差が許容範囲内、Shapley の効率性（合計＝出力差）、Counterfactual が状態変更で手が変わる例を検出</td></tr>
+      <tr><td>Unity</td><td>EditMode テストでランナーの非同期・キャンセル、<code>.gmm</code> の取り込みと同梱サンプルによる推論照合、CI で IL2CPP と WebGL のビルドが通る（Unity ライセンスが必要なため任意ジョブ）</td></tr>
+    </tbody>
+  </table></div>
+  <h3>RulesValidator が検査する項目</h3>
+  <ul class="checklist">
+    <li>Clone した状態を変更しても元の状態が変わらない</li>
+    <li>同じシードで同じ手順を踏むと同じ状態・報酬になる</li>
+    <li>終局でない局面では、アクティブプレイヤー全員に合法手が1つ以上ある</li>
+    <li>行動型の <code>Equals</code> と <code>GetHashCode</code> が一貫している</li>
+    <li>報酬配列の長さと値域（NaN・無限大がない）</li>
+    <li>ランダム対局が上限手数内に終わる（無限ループ検出）</li>
+    <li>エンコーダ指定時：異なる決定化から同じ観測者視点のエンコードが一致する（情報漏れ検出）</li>
+  </ul>
+</section>
+
+<!-- 11 -->
+<section id="tradeoffs">
+  <h2><span class="no">12</span>トレードオフと限界</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>選択</th><th>得たもの</th><th>失ったもの</th><th>影響が出るケース</th></tr></thead>
+    <tbody>
+      <tr><td>Determinization</td><td>隠し情報をゲーム非依存に扱える</td><td>相手の行動から手札を推理する能力</td><td>ブラフが重要なポーカー型。2人ゼロ和なら MCCFR を使う</td></tr>
+      <tr><td>MCCFR</td><td>2人ゼロ和の不完全情報で均衡に近づく</td><td>大きなゲームでは抽象化が必要、3人以上では保証なし</td><td>ノーリミットのポーカー、多人数の不完全情報ゲーム</td></tr>
+      <tr><td>Open-Loop MCTS</td><td>確率分岐で木が爆発しない</td><td>乱数結果ごとの細かい対応</td><td>1回のダイス目で戦略が大きく変わるゲーム</td></tr>
+      <tr><td>Decoupled / Regret Matching 同時手番</td><td>単純で高速、平均方策は均衡に近づく</td><td>厳密なナッシュ均衡の保証</td><td>厳密な読み合いの対戦ゲーム</td></tr>
+      <tr><td>pure C# 自前実装（CPU のみ）</td><td>移植性、依存ゼロ、Unity と学習で同じ推論コード</td><td>GPU の速度。SIMD とマルチスレッドで縮めるが、数千万パラメータ級のネットは現実的でない</td><td>巨大なネットを大量に学習する場合</td></tr>
+      <tr><td>手書き Clone を要求</td><td>速度と IL2CPP 安全性</td><td>導入の手軽さ</td><td>状態が深いオブジェクトグラフのゲーム</td></tr>
+    </tbody>
+  </table></div>
+  <h3>0.1 以降の拡張候補</h3>
+  <ul>
+    <li><b>速度：</b>Do/Undo 方式の <code>IUndoableRules</code>（Clone を減らす）、int8 のまま推論、学習用の GPU バックエンド（別パッケージとして任意で追加し、コアの依存ゼロは保つ）。</li>
+    <li><b>不完全情報の厳密化：</b>MO-ISMCTS、信念状態を学習する ReBeL / Student of Games 系、CFR による均衡計算。</li>
+    <li><b>学習済みダイナミクス：</b>MuZero / EfficientZero V2 型。ルールの記述が難しいゲーム向け。</li>
+    <li><b>運用：</b>ONNX 書き出し（Unity Sentis など他の推論ランタイムとの連携）、学習の進み具合を見るダッシュボード。</li>
+  </ul>
+</section>
+
+<!-- 12 -->
+<section id="plan">
+  <h2><span class="no">13</span>実装計画</h2>
+  <p>各マイルストーンの終わりで「動く AI」が手に入る順に積みます。M0〜M5 はすべて .NET 側のテストで完了判定でき、M6 で Unity 上の動作を確かめます。</p>
+  <div class="milestones">
+    <div class="ms"><span class="k">M0</span><div><h4>リポジトリ基盤</h4><ul><li>ディレクトリ構成、package.json、asmdef、csproj、sln</li><li>LICENSE・README・CONTRIBUTING、GitHub Actions（dotnet test）</li></ul></div><div class="done"><b>完了条件：</b>空のテストが CI で通り、Unity でパッケージがエラーなく読み込める</div></div>
+    <div class="ms"><span class="k">M1</span><div><h4>Core と MCTS の骨格</h4><ul><li>IGameRules・ActionBuffer・IRng（xoshiro256**）・TurnBasedRules・IEvaluator・RolloutEvaluator</li><li>SoA ノードプール、ジェネリック特殊化した探索ループ、PUCT・FPU・min-max・Open-Loop・Decoupled・SO-ISMCTS</li><li>RulesValidator、テスト用小ゲーム（三目並べ・じゃんけん）、ベンチマーク基盤</li></ul></div><div class="done"><b>完了条件：</b>三目並べで対ランダム 95% 以上、探索ループの割り当てゼロをテストで確認</div></div>
+    <div class="ms"><span class="k">M2</span><div><h4>高度な探索と3つのサンプル</h4><ul><li>Gumbel（Sequential Halving・completed Q）、LCB、MCTS-Solver、グラフ探索、Progressive Widening、チャンスノード、Regret Matching</li><li>ツリー並列（仮想損失・Interlocked）とルート並列、チャンス結果のグループ化、信念モデルによる決定化、時間予算、フレーム分割、木の再利用、Difficulty</li><li>MCCFR（外部サンプリング・DCFR）</li><li>五目並べ（ビットボード・Zobrist）、ターン制コマンドバトル、ポーカー（Leduc・リミットホールデム、役判定テーブル）</li></ul></div><div class="done"><b>完了条件：</b>五目並べの戦術問題で正解、Leduc で MCCFR の可搾取量が減少、並列探索がコア数に応じて速くなる。初回ベンチマークで目標値を決める</div></div>
+    <div class="ms"><span class="k">M3</span><div><h4>ニューラルネット</h4><ul><li>バッチ対応テンソル自動微分、SIMD・ブロック分割 GEMM、推論ワークスペース</li><li>畳み込み ResNet（Global Pooling Bias）、ResMLP、Transformer（RMSNorm・SwiGLU・QK-Norm）</li><li>WDL・席相対価値・補助ヘッド（隠し情報予測を含む）・観測履歴トークン、AdamW・Muon・スケジュール・EMA、NeuralEvaluator（バッチ評価キュー）</li></ul></div><div class="done"><b>完了条件：</b>全演算の数値勾配チェック合格、SIMD 版とスカラー版が一致、推論速度を計測して NFR-04 を確定</div></div>
+    <div class="ms"><span class="k">M4</span><div><h4>強化学習と CLI</h4><ul><li>複数対局をまとめて推論する並列自己対戦、Playout Cap Randomization、Forced Playouts、Reanalyse、z/q 混合、対称性拡張</li><li>PFSP リーグ（相手構成の多様化）、SPRT 昇格判定と Elo、チェックポイント再開、蒸留</li><li>オフライン学習（<code>.gmr</code> からの模倣学習・オフライン強化学習）、<code>gamemind offline</code></li><li><code>gamemind train / distill / arena</code></li></ul></div><div class="done"><b>完了条件：</b>五目並べで学習後ネットが同じ探索回数の純 MCTS に大きく勝ち越す、コマンドバトルで意図のある行動を選ぶ</div></div>
+    <div class="ms"><span class="k">M5</span><div><h4>説明可能 AI</h4><ul><li>SearchExplainer と日英フォーマッタ</li><li>Integrated Gradients・Shapley・Attention Rollout・Counterfactual</li></ul></div><div class="done"><b>完了条件：</b>IG 完全性・Shapley 効率性テスト合格、コマンドバトルで反実仮想を再現</div></div>
+    <div class="ms"><span class="k">M6</span><div><h4>モデル書き出しと Unity 統合</h4><ul><li><code>.gmm</code> の量子化・互換性の指紋・検証用サンプル、<code>gamemind export / verify</code></li><li>GmmImporter・GameMindModel・GameMindRunner・GameMindSettings・GameMindRecorder・WebGL 自動切替</li><li>3サンプルの Unity シーン（対 AI 戦、ヒント表示、思考の可視化）</li></ul></div><div class="done"><b>完了条件：</b>CLI で学習したモデルを Unity に取り込み、Editor・IL2CPP・WebGL で推論照合に合格して動く</div></div>
+    <div class="ms"><span class="k">M7</span><div><h4>0.1.0 リリース準備</h4><ul><li>導入ガイド（既存ゲームへの後付け手順）、API リファレンス</li><li>NuGet パッケージ化、OpenUPM 登録準備、CHANGELOG</li></ul></div><div class="done"><b>完了条件：</b>新規 Unity プロジェクトに git URL で導入し、ガイドどおりに AI が動く</div></div>
+  </div>
+  <p>実装先は <code>~/Desktop/Codex/GameMind/</code>（Git 管理）を想定しています。</p>
+</section>
+
+<!-- 13 -->
+<section id="open">
+  <h2><span class="no">14</span>未決事項</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>項目</th><th>案</th><th>判断が必要な理由</th></tr></thead>
+    <tbody>
+      <tr><td>ライセンス</td><td>MIT</td><td>Unity 界隈で最も受け入れられやすい。特許条項が必要なら Apache-2.0。</td></tr>
+      <tr><td>パッケージ名</td><td><code>com.gamemind.core</code> / NuGet <code>GameMind</code></td><td>公開前に OpenUPM・NuGet・GitHub で名前の衝突を確認する。</td></tr>
+      <tr><td>Unity 最低バージョン</td><td>2021.3 LTS</td><td>netstandard2.1 と <code>Span&lt;T&gt;</code> が使える最も古い LTS。2022.3 にすると <code>destroyCancellationToken</code> 等が使える。</td></tr>
+      <tr><td>エディタ内学習</td><td>小規模のみ提供</td><td>主経路を CLI に置くことで Unity 依存コードを最小にする。</td></tr>
+    </tbody>
+  </table></div>
+</section>
+</main>
+</div>

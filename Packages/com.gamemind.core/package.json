@@ -1,0 +1,10 @@
+{
+  "name": "com.gamemind.core",
+  "version": "0.1.0-preview.1",
+  "displayName": "GameMind",
+  "description": "Pure C# AI framework for turn-based and other non-real-time games: MCTS (Gumbel, ISMCTS, MCCFR), self-play reinforcement learning, neural networks and explainable AI with zero external dependencies.",
+  "unity": "2021.3",
+  "license": "MIT",
+  "keywords": ["ai", "mcts", "alphazero", "reinforcement-learning", "game-ai", "xai"],
+  "author": { "name": "GameMind contributors" }
+}
