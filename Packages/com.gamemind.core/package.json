@@ -1,6 +1,6 @@
 {
   "name": "com.gamemind.core",
-  "version": "0.1.0-preview.1",
+  "version": "0.1.0",
   "displayName": "GameMind",
   "description": "Pure C# AI framework for turn-based and other non-real-time games: MCTS (Gumbel, ISMCTS, MCCFR), self-play reinforcement learning, neural networks and explainable AI with zero external dependencies.",
   "unity": "2021.3",
@@ -15,6 +15,14 @@
   ],
   "author": {
     "name": "GameMind contributors"
+  },
+  "documentationUrl": "https://github.com/kaichan1224/GameMind/blob/main/docs/guide/README.md",
+  "changelogUrl": "https://github.com/kaichan1224/GameMind/blob/main/CHANGELOG.md",
+  "licensesUrl": "https://github.com/kaichan1224/GameMind/blob/main/LICENSE",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kaichan1224/GameMind.git",
+    "directory": "Packages/com.gamemind.core"
   },
   "samples": [
     {

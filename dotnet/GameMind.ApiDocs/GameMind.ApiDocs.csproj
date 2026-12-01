@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- API リファレンス（docs/api/*.md）の生成ツール。GameMind.dll の公開型を反射で列挙し、XML ドキュメントコメントと合わせて Markdown にする。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <IsPackable>false</IsPackable>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../GameMind/GameMind.csproj" />
+  </ItemGroup>
+</Project>

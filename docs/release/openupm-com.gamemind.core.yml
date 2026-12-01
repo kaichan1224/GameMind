@@ -1,0 +1,18 @@
+# OpenUPM への登録用（https://github.com/openupm/openupm の data/packages/ に置いて PR を出す）。
+# 前提：GitHub リポジトリが公開されていて、v0.1.0 のような semver のタグが付いていること。
+name: com.gamemind.core
+repoUrl: 'https://github.com/kaichan1224/GameMind'
+displayName: GameMind
+description: >-
+  Pure C# game AI framework: MCTS (Gumbel, ISMCTS, MCCFR), self-play
+  reinforcement learning, neural networks and explainable AI. Zero
+  dependencies; Mono, IL2CPP and WebGL.
+licenseSpdxId: MIT
+licenseName: MIT License
+topics:
+  - ai
+  - machine-learning
+  - utilities
+hunter: kaichan1224
+gitTagPrefix: v
+minVersion: 0.1.0

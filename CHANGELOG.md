@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/) (0.x: APIs may change between minor versions).
+
+## [0.1.0] - Unreleased
+
+First public version. Unity package `com.gamemind.core`, NuGet packages `GameMind` (library) and `GameMind.Cli` (`gamemind` tool).
+
+### Core
+- `IGameRules<TState, TAction>` with simultaneous moves, chance and hidden information (`Determinize`); `TurnBasedRules` base class.
+- Optional extensions: `IStateHasher`, `ISolverHints`, `IChanceOutcomes`, `IInfoSetKey`, `IBeliefModel`.
+- `RulesValidator`: checks cloning (independence), determinism, termination, active players, legal actions and determinization, with reproducible seeds.
+- `Xoshiro256` (`IRng`) for all randomness; `ActionBuffer<T>` for allocation-free move lists.
+
+### Search
+- MCTS with PUCT, FPU, visit-dependent cPUCT, min-max value normalization and Dirichlet noise.
+- Open-loop chance or explicit chance nodes; determinization (ISMCTS); decoupled and Regret Matching selection for simultaneous moves.
+- Gumbel AlphaZero root search, LCB final selection, MCTS-Solver, Monte-Carlo Graph Search, progressive widening.
+- Tree reuse, frame-sliced search (`BeginSearch`), tree-parallel and root-parallel search, difficulty presets.
+- MCCFR with Discounted CFR for imperfect-information games.
+
+### Neural
+- Batched tensor tape with reverse-mode autodiff and SIMD GEMM (`Vector<float>`).
+- ResNet (global pooling bias), ResMLP and Transformer (RMSNorm, SwiGLU, QK-Norm) networks; WDL, seat-relative value and auxiliary heads.
+- AdamW, Muon and EMA optimizers; `NeuralEvaluator` and `BatchingEvaluator`.
+- `.gmm` model format: fp32 / fp16 / int8 weights, compatibility fingerprint, bundled validation samples and CRC.
+
+### Training
+- AlphaZero-style self-play with lock-step batched inference, Playout Cap Randomization, Forced Playouts, Reanalyse, z/q mixing and symmetry augmentation.
+- PFSP league, SPRT gating with Elo, checkpoint resume and distillation.
+- Offline learning from play logs (`.gmr`): imitation and advantage-weighted regression.
+- `GameDefinition<TState, TAction>` to describe a game for training and for the CLI.
+
+### Explainability
+- `SearchExplainer` with Japanese and English formatters.
+- Integrated Gradients, Shapley values, Attention Rollout and counterfactual re-search (`Counterfactual`).
+
+### Unity
+- `GameMindSettings`, `GameMindRunner` (worker thread, or frame-sliced on WebGL automatically), `GameMindModelAsset`, `GameMindRecorder`.
+- `GmmImporter` (ScriptedImporter) that verifies inference on import; model inspector.
+- Samples: Gomoku 9×9 with a self-play-trained model, Command Battle (simultaneous moves, hidden teams, counterfactuals) and Leduc Poker.
+
+### CLI (`gamemind`)
+- `train`, `offline`, `distill`, `arena`, `record`, `export`, `verify`, `explain`.
+
+### Known limitations
+- Checked in Unity 6000.6 (Editor and WebGL/IL2CPP). Unity 2021.3/2022.3 and mobile IL2CPP builds are not checked yet.
+- int8 quantization loses strength on the Gomoku model (about −90 Elo); use fp16 (no measurable loss).
+- See `docs/progress/` for the remaining issues of each milestone.
+
+[0.1.0]: https://github.com/kaichan1224/GameMind/releases/tag/v0.1.0
