@@ -20,7 +20,50 @@ namespace GameMind.Samples.Gomoku
         internal ulong B0, B1, B2, B3;
         internal ulong W0, W1, W2, W3;
 
-        /// <summary>各点の石（0 = 空、1 = 黒（先手）、2 = 白）。方向ごとの連の数え上げに使う。</summary>
+        // 盤外（小さい盤のときに使わない点）のビットボード
+        internal ulong X0, X1, X2, X3;
+
+        /// <summary>
+        /// 使う盤の一辺（既定 15）。15 未満なら左上の BoardSize × BoardSize だけを使い、残りの点は壁（<see cref="Wall"/>）になる。
+        /// 学習を CPU で現実的な時間に収めるための小さい盤（9×9 など）に使う。
+        /// </summary>
+        public int BoardSize = Size;
+
+        /// <summary>壁の点の値（<see cref="Board"/> の中で 3）。</summary>
+        public const byte Wall = 3;
+
+        /// <summary>
+        /// 一辺 boardSize（5〜15）の空の盤を作る。左上の boardSize × boardSize だけを使う（行動の番号は 15×15 のまま）。
+        /// </summary>
+        public static GomokuState Create(int boardSize = Size)
+        {
+            if (boardSize < 5 || boardSize > Size) throw new ArgumentOutOfRangeException(nameof(boardSize), "board size must be 5..15");
+            var s = new GomokuState { BoardSize = boardSize };
+            if (boardSize == Size) return s;
+            for (int r = 0; r < Size; r++)
+            {
+                for (int c = 0; c < Size; c++)
+                {
+                    if (r < boardSize && c < boardSize) continue;
+                    int cell = Index(r, c);
+                    s.Board[cell] = Wall;
+                    ulong bit = 1UL << (cell & 63);
+                    switch (cell >> 6)
+                    {
+                        case 0: s.X0 |= bit; break;
+                        case 1: s.X1 |= bit; break;
+                        case 2: s.X2 |= bit; break;
+                        default: s.X3 |= bit; break;
+                    }
+                }
+            }
+            return s;
+        }
+
+        /// <summary>使える点の数。</summary>
+        public int PlayableCells => BoardSize * BoardSize;
+
+        /// <summary>各点の石（0 = 空、1 = 黒（先手）、2 = 白、3 = 壁）。方向ごとの連の数え上げに使う。</summary>
         internal readonly byte[] Board = new byte[Cells];
 
         /// <summary>手番（0 = 黒、1 = 白）。</summary>
@@ -48,6 +91,7 @@ namespace GameMind.Samples.Gomoku
             {
                 B0 = B0, B1 = B1, B2 = B2, B3 = B3,
                 W0 = W0, W1 = W1, W2 = W2, W3 = W3,
+                X0 = X0, X1 = X1, X2 = X2, X3 = X3, BoardSize = BoardSize,
                 Turn = Turn, MoveCount = MoveCount, Winner = Winner, LastMove = LastMove, Hash = Hash,
             };
             Buffer.BlockCopy(Board, 0, s.Board, 0, Cells);
@@ -79,6 +123,14 @@ namespace GameMind.Samples.Gomoku
             return s;
         }
 
+        /// <summary>石を置く（手番・手数・勝敗は変えない。テストや局面の組み立て用）。color は 0 = 黒、1 = 白。</summary>
+        public void PutStone(int cell, int color)
+        {
+            if ((uint)cell >= Cells || Board[cell] != 0) throw new ArgumentException($"Cell {cell} is not empty.");
+            Put(cell, color);
+            MoveCount++;
+        }
+
         internal void Put(int cell, int color)
         {
             Board[cell] = (byte)(color + 1);
@@ -100,7 +152,8 @@ namespace GameMind.Samples.Gomoku
             var sb = new StringBuilder();
             for (int r = 0; r < Size; r++)
             {
-                for (int c = 0; c < Size; c++) sb.Append(".XO"[Board[Index(r, c)]]);
+                if (r >= BoardSize) break;
+                for (int c = 0; c < BoardSize; c++) sb.Append(".XO#"[Board[Index(r, c)]]);
                 sb.Append('\n');
             }
             return sb.ToString();
@@ -171,10 +224,10 @@ namespace GameMind.Samples.Gomoku
         protected override void GetLegalActions(GomokuState s, ActionBuffer<int> result)
         {
             // 空き点 = ~(黒 | 白)。ビットを下位から取り出す
-            AddEmpty(~(s.B0 | s.W0), 0, result);
-            AddEmpty(~(s.B1 | s.W1), 64, result);
-            AddEmpty(~(s.B2 | s.W2), 128, result);
-            AddEmpty(~(s.B3 | s.W3) & LastWordMask, 192, result);
+            AddEmpty(~(s.B0 | s.W0 | s.X0), 0, result);
+            AddEmpty(~(s.B1 | s.W1 | s.X1), 64, result);
+            AddEmpty(~(s.B2 | s.W2 | s.X2), 128, result);
+            AddEmpty(~(s.B3 | s.W3 | s.X3) & LastWordMask, 192, result);
         }
 
         private static void AddEmpty(ulong bits, int offset, ActionBuffer<int> result)
@@ -197,7 +250,7 @@ namespace GameMind.Samples.Gomoku
             s.Turn ^= 1;
             s.Hash ^= SideKey0 ^ SideKey1;
             if (MakesFive(s.Board, cell, (byte)(color + 1))) s.Winner = color;
-            else if (s.MoveCount == Cells) s.Winner = 2;
+            else if (s.MoveCount == s.PlayableCells) s.Winner = 2;
         }
 
         /// <summary>cell を通る 4 方向のどれかで 5 連以上になっているか（差分の勝敗判定）。</summary>
@@ -263,8 +316,9 @@ namespace GameMind.Samples.Gomoku
                     byte v = board[w[i + k]];
                     if (v == own) ownCount++;
                     else if (v == opp) oppCount++;
-                    else empty = w[i + k];
+                    else if (v == 0) empty = w[i + k];
                 }
+                if (empty < 0) continue; // 壁を含む窓
                 if (ownCount == 4 && oppCount == 0 && found < mine.Length) AddUnique(mine, ref found, empty);
                 else if (oppCount == 4 && ownCount == 0 && theirCount < theirs.Length) AddUnique(theirs, ref theirCount, empty);
             }

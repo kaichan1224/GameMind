@@ -128,6 +128,12 @@ namespace GameMind
         /// </summary>
         public float MistakeRate { get; set; }
 
+        /// <summary>
+        /// Forced Playouts（KataGo）の係数 k。0 より大きいと、PUCT のルートで訪問回数が √(k·P·N) 未満の手を優先して読む
+        /// （学習時の自己対戦用。Gumbel・同時手番では使わない）。教師からは Policy Target Pruning でその分を取り除く。
+        /// </summary>
+        public float ForcedPlayoutsK { get; set; }
+
         // ---------------- MCTS-Solver ----------------
 
         /// <summary>

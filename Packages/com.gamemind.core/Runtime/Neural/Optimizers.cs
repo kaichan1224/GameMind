@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace GameMind.Neural
 {
@@ -32,6 +33,48 @@ namespace GameMind.Neural
         {
             var ps = Parameters;
             for (int i = 0; i < ps.Count; i++) ps[i].Value.ZeroGrad();
+        }
+
+        /// <summary>
+        /// 内部状態（ステップ数・モーメントなど）を書き出す。チェックポイントから同じ結果で学習を再開するために使う。
+        /// 学習率と重み減衰は書き出さない（スケジュールで毎ステップ設定する前提）。
+        /// </summary>
+        public virtual void WriteState(BinaryWriter writer)
+        {
+            writer.Write(StepCount);
+        }
+
+        /// <summary><see cref="WriteState"/> で書いた状態を読み込む。パラメータの並びと大きさが同じであること。</summary>
+        public virtual void ReadState(BinaryReader reader)
+        {
+            StepCount = reader.ReadInt32();
+        }
+
+        /// <summary>配列の列を書き出す補助（長さ付き）。</summary>
+        protected static void WriteArrays(BinaryWriter writer, float[][] arrays)
+        {
+            writer.Write(arrays.Length);
+            for (int i = 0; i < arrays.Length; i++)
+            {
+                var a = arrays[i];
+                writer.Write(a == null ? -1 : a.Length);
+                if (a == null) continue;
+                for (int j = 0; j < a.Length; j++) writer.Write(a[j]);
+            }
+        }
+
+        /// <summary><see cref="WriteArrays"/> で書いた配列の列を、同じ形の既存配列に読み込む。</summary>
+        protected static void ReadArrays(BinaryReader reader, float[][] arrays)
+        {
+            int n = reader.ReadInt32();
+            if (n != arrays.Length) throw new InvalidDataException("optimizer state: array count " + n + " != " + arrays.Length);
+            for (int i = 0; i < n; i++)
+            {
+                int len = reader.ReadInt32();
+                int expected = arrays[i] == null ? -1 : arrays[i].Length;
+                if (len != expected) throw new InvalidDataException("optimizer state: array " + i + " length " + len + " != " + expected);
+                for (int j = 0; j < len; j++) arrays[i][j] = reader.ReadSingle();
+            }
         }
     }
 
@@ -70,6 +113,22 @@ namespace GameMind.Neural
             float bc1 = 1f - MathF.Pow(Beta1, StepCount);
             float bc2 = 1f - MathF.Pow(Beta2, StepCount);
             for (int i = 0; i < Parameters.Count; i++) Update(i, Parameters[i], bc1, bc2);
+        }
+
+        /// <inheritdoc />
+        public override void WriteState(BinaryWriter writer)
+        {
+            base.WriteState(writer);
+            WriteArrays(writer, m);
+            WriteArrays(writer, v);
+        }
+
+        /// <inheritdoc />
+        public override void ReadState(BinaryReader reader)
+        {
+            base.ReadState(reader);
+            ReadArrays(reader, m);
+            ReadArrays(reader, v);
         }
 
         internal void Update(int i, Parameter p, float bc1, float bc2)
@@ -138,6 +197,22 @@ namespace GameMind.Neural
 
         /// <summary>Muon で更新するパラメータか。</summary>
         public bool IsMuonParameter(int index) => useMuon[index];
+
+        /// <inheritdoc />
+        public override void WriteState(BinaryWriter writer)
+        {
+            base.WriteState(writer);
+            WriteArrays(writer, momentum);
+            adam.WriteState(writer);
+        }
+
+        /// <inheritdoc />
+        public override void ReadState(BinaryReader reader)
+        {
+            base.ReadState(reader);
+            ReadArrays(reader, momentum);
+            adam.ReadState(reader);
+        }
 
         public override void Step()
         {
@@ -300,6 +375,32 @@ namespace GameMind.Neural
             {
                 if (dst[i].Length != parameters[i].Length) throw new ArgumentException("parameter mismatch: " + dst[i].Name);
                 Array.Copy(shadow[i], dst[i].Value.Data, dst[i].Length);
+            }
+        }
+
+        /// <summary>平均した重みと更新回数を書き出す（チェックポイント用）。</summary>
+        public void WriteState(BinaryWriter writer)
+        {
+            writer.Write(UpdateCount);
+            writer.Write(shadow.Length);
+            for (int i = 0; i < shadow.Length; i++)
+            {
+                writer.Write(shadow[i].Length);
+                for (int j = 0; j < shadow[i].Length; j++) writer.Write(shadow[i][j]);
+            }
+        }
+
+        /// <summary><see cref="WriteState"/> で書いた状態を読み込む。</summary>
+        public void ReadState(BinaryReader reader)
+        {
+            UpdateCount = reader.ReadInt32();
+            int n = reader.ReadInt32();
+            if (n != shadow.Length) throw new InvalidDataException("EMA state: parameter count mismatch");
+            for (int i = 0; i < n; i++)
+            {
+                int len = reader.ReadInt32();
+                if (len != shadow[i].Length) throw new InvalidDataException("EMA state: parameter " + i + " length mismatch");
+                for (int j = 0; j < len; j++) shadow[i][j] = reader.ReadSingle();
             }
         }
 
