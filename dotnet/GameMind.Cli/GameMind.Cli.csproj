@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <RootNamespace>GameMind.Cli</RootNamespace>
+    <AssemblyName>GameMind.Cli</AssemblyName>
+    <!-- dotnet tool として配布する（dotnet pack の後、dotnet tool install で導入） -->
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>gamemind</ToolCommandName>
+    <PackageId>GameMind.Cli</PackageId>
+    <Version>0.1.0-preview.1</Version>
+    <Description>GameMind command line: self-play training, offline learning, distillation and arena evaluation.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../GameMind/GameMind.csproj" />
+    <ProjectReference Include="../GameMind.Samples/GameMind.Samples.csproj" />
+  </ItemGroup>
+</Project>

@@ -26,6 +26,19 @@ var result = agent.Search(board, player: 0, seed: 42);
 
 ルール実装の検査：`RulesValidator.Run(rules, initialState).ThrowIfFailed();`
 
+## 学習（CLI）
+
+自己対戦学習・プレイログからのオフライン学習・蒸留・対戦評価は、Unity の外で `gamemind` コマンド（`dotnet/GameMind.Cli`）で行います。
+
+```bash
+cd dotnet && dotnet build GameMind.Cli -c Release
+alias gamemind=GameMind.Cli/bin/Release/net10.0/GameMind.Cli
+gamemind train --rules gomoku --settings '{"boardSize":9,"network":"resmlp"}' --config GameMind.Cli/configs/gomoku9.json --out runs/gomoku9
+gamemind arena --rules gomoku --settings '{"boardSize":9,"network":"resmlp"}' --a runs/gomoku9/model.gmm --b mcts --sims 160 --games 200
+```
+
+`--rules` にはサンプル名（`tictactoe`・`gomoku`・`battle`）か、`GameDefinition<TState, TAction>` を実装した利用者のロジック DLL のパスを指定します。
+
 ## 開発
 
 ```bash

@@ -31,6 +31,21 @@ Check your rules implementation:
 RulesValidator.Run(rules, initialState).ThrowIfFailed();
 ```
 
+## Training (CLI)
+
+Self-play training, offline learning from play logs, distillation and evaluation run outside Unity with the `gamemind` command (`dotnet/GameMind.Cli`):
+
+```bash
+cd dotnet && dotnet build GameMind.Cli -c Release
+alias gamemind=GameMind.Cli/bin/Release/net10.0/GameMind.Cli
+gamemind train   --rules gomoku --settings '{"boardSize":9,"network":"resmlp"}' --config GameMind.Cli/configs/gomoku9.json --out runs/gomoku9
+gamemind arena   --rules gomoku --settings '{"boardSize":9,"network":"resmlp"}' --a runs/gomoku9/model.gmm --b mcts --sims 160 --games 200
+gamemind offline --rules MyGame.Logic.dll --logs logs/ --mode awr --out runs/offline.gmm
+gamemind distill --rules gomoku --teacher runs/gomoku9/model.gmm --width 64 --blocks 2 --out runs/small.gmm
+```
+
+`--rules` takes a sample name (`tictactoe`, `gomoku`, `battle`) or the path of your logic DLL containing a `GameDefinition<TState, TAction>`.
+
 ## Repository layout
 
 | Path | Contents |

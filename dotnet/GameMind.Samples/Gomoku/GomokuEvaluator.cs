@@ -40,13 +40,15 @@ namespace GameMind.Samples.Gomoku
             for (int i = 0; i < w.Length; i += 5)
             {
                 int o = 0, p = 0;
+                bool wall = false;
                 for (int k = 0; k < 5; k++)
                 {
                     byte v = board[w[i + k]];
                     if (v == own) o++;
                     else if (v == opp) p++;
+                    else if (v == GomokuState.Wall) wall = true;
                 }
-                if (o > 0 && p > 0) continue;
+                if (wall || (o > 0 && p > 0)) continue;
                 if (p == 0)
                 {
                     ownScore += PositionWeight[o];

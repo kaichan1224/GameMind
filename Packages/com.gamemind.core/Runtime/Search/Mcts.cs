@@ -766,6 +766,20 @@ namespace GameMind
             float range = maxQ - minQ;
             float sqrtParent = (float)Math.Sqrt(Math.Max(1, parentVisits));
 
+            // Forced Playouts：ルートで訪問が √(k·P·N) に満たない手を先に読む（自己対戦の教師作り用）
+            if (Config.ForcedPlayoutsK > 0f && node == root && !simultaneous)
+            {
+                float total = 0f;
+                for (int i = 0; i < m; i++) total += edgeVisits[legalEdges[i]];
+                for (int i = 0; i < m; i++)
+                {
+                    int e = legalEdges[i];
+                    int child = edgeChild[e];
+                    if (solver && child >= 0 && nodeProven[child]) continue;
+                    if (edgeVisits[e] > 0 && edgeVisits[e] < (float)Math.Sqrt(Config.ForcedPlayoutsK * edgePrior[e] * total)) return e;
+                }
+            }
+
             int best = -1;
             float bestScore = float.NegativeInfinity;
             int considered = 0;

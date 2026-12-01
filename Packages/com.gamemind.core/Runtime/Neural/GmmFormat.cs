@@ -563,7 +563,7 @@ namespace GameMind.Neural
     }
 
     /// <summary>CRC-32（IEEE 802.3、多項式 0xEDB88320）。</summary>
-    internal static class Crc32
+    public static class Crc32
     {
         private static readonly uint[] Table = BuildTable();
 
@@ -579,6 +579,7 @@ namespace GameMind.Neural
             return t;
         }
 
+        /// <summary>data[offset..offset+count) の CRC-32 を計算する。</summary>
         public static uint Compute(byte[] data, int offset, int count)
         {
             uint c = 0xFFFFFFFFu;
