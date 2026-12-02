@@ -18,6 +18,10 @@
 </p>
 
 <p align="center">
+  <a href="https://kaichan1224.github.io/GameMind/"><b>▶ ブラウザでサンプルを遊ぶ</b></a>
+</p>
+
+<p align="center">
   <a href="README.md">English</a> ·
   <a href="docs/guide/README.md">導入ガイド</a> ·
   <a href="docs/api/README.md">API リファレンス</a> ·
@@ -27,7 +31,7 @@
 
 <p align="center">
   <img src="docs/assets/gomoku-hint.png" width="720" alt="ブラウザ（WebGL）で動く五目並べのサンプル。相手を止める手にヒントの探索の 99% が集まっている">
-  <br><sub>ブラウザで動く五目並べのサンプル（Unity WebGL / IL2CPP）。GameMind の CLI で自己対戦学習したモデルを使っています。緑の円はヒントで、相手を止める手に探索の 99% が集まりました。右の欄にその理由が出ます。</sub>
+  <br><sub><a href="https://kaichan1224.github.io/GameMind/?scene=Gomoku">ここで遊べます</a>。ブラウザで動く五目並べのサンプル（Unity WebGL / IL2CPP）。GameMind の CLI で自己対戦学習したモデルを使っています。緑の円はヒントで、相手を止める手に探索の 99% が集まりました。右の欄にその理由が出ます。</sub>
 </p>
 
 ---
@@ -143,7 +147,12 @@ gamemind explain --rules MyGame.Training.dll --model runs/v1/model.gmm --moves 4
 
 ## サンプル
 
-Package Manager → GameMind → *Samples* から取り込めます。どのサンプルも、ゲームのロジックを Unity 非依存のアセンブリに分けています。.NET のテストと CLI も同じソースを使います。
+**ブラウザで遊べます**（Unity WebGL、約 10 MB。右下のボタンでサンプルを切り替えられます。表示は英語です）：
+[五目並べ](https://kaichan1224.github.io/GameMind/?scene=Gomoku) ·
+[コマンドバトル](https://kaichan1224.github.io/GameMind/?scene=CommandBattle) ·
+[Leduc ポーカー](https://kaichan1224.github.io/GameMind/?scene=Poker)
+
+自分のプロジェクトで使うときは、Package Manager → GameMind → *Samples* から取り込めます。どのサンプルも、ゲームのロジックを Unity 非依存のアセンブリに分けています。.NET のテストと CLI も同じソースを使います。
 
 | サンプル | 見どころ |
 | --- | --- |
