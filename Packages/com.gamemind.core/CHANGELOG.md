@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/) (0.x: APIs may change between minor versions).
 
+## [Unreleased]
+
+### Added
+- Continuous games (M8): `IActionSampler<TState, TAction>` and `SearchConfig.SampledActions` (sample candidate actions at expansion instead of enumerating; works with progressive widening); `RealtimeController<TState, TAction>` and `RealtimeOptions` (per-frame thinking with a decision period, action hold and a reaction delay).
+- LLM layer (`GameMind.Llm`): `ILlmClient`, `CachingLlmClient` (deduplication, JSON Lines record/replay), `LlmNarrator` (commentary grounded in search facts, template fallback), `LlmActionAdvisor` / `LlmAdviceStore` / `LlmPriorEvaluator` / `AdvisedRules` (candidate advice and proposals mixed into priors and sampled candidates), `LlmStrategist` / `StrategySchema` (slow-layer strategy parameters).
+- `GameMind.Claude`: `ClaudeLlmClient` on the official Anthropic C# SDK (structured outputs, prompt caching of the system prompt, server-side refusal fallback).
+- Explainability: `Counterfactual.FindThreshold` (binary search for the value where the decision changes) and `JapaneseExplanationFormatter.NameSpacing`.
+- Samples: Artillery (continuous aim with wind) and Pursuit (continuous-time chase with simultaneous moves).
+- Sample: Lane Siege, an original two-lane real-time card battle (mana, hand cycling, hidden opponent hand). Search AI with a reaction delay, an exact opponent-hand belief, a token-based training definition (`--rules lanes`) with an opponent-hand auxiliary target, and a per-decision Japanese explanation (`LaneExplainer`).
+- CLI: `gamemind lanes` plays Lane Siege matches and writes a browser replay (HTML) that shows each AI decision with its reasons.
+
 ## [0.1.0] - Unreleased
 
 First public version. Unity package `com.gamemind.core`, NuGet packages `GameMind` (library) and `GameMind.Cli` (`gamemind` tool).

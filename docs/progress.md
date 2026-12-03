@@ -12,3 +12,4 @@ GameMind の実装記録の索引です。各マイルストーンの詳細は `
 | M5 | 説明可能 AI | 完了（PR #3） | [M5.md](progress/M5.md) |
 | M6 | モデル書き出しと Unity 統合 | 完了（PR #5） | [M6.md](progress/M6.md) |
 | M7 | 0.1.0 リリース準備 | 完了（PR #6） | [M7.md](progress/M7.md) |
+| M8 | 連続的なゲームと Claude 連携 | 実装済み（未マージ） | [M8.md](progress/M8.md) |

@@ -12,7 +12,7 @@ namespace GameMind.Samples.Training
     public static class SampleGames
     {
         /// <summary>名前の一覧。</summary>
-        public static readonly string[] Names = { "tictactoe", "gomoku", "battle" };
+        public static readonly string[] Names = { "tictactoe", "gomoku", "battle", "lanes" };
 
         /// <summary>名前から定義を作る（見つからなければ null）。</summary>
         public static IGameDefinition Create(string name)
@@ -24,6 +24,8 @@ namespace GameMind.Samples.Training
                 case "gomoku": return new GomokuGame();
                 case "battle":
                 case "commandbattle": return new BattleGame();
+                case "lanes":
+                case "lanesiege": return new GameMind.Samples.Lanes.LaneSiegeGame();
                 default: return null;
             }
         }

@@ -31,6 +31,7 @@ namespace GameMind.Cli
             new OfflineCommand(),
             new DistillCommand(),
             new ArenaCommand(),
+            new LanesCommand(),
             new RecordCommand(),
             new ExportCommand(),
             new VerifyCommand(),

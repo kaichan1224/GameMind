@@ -58,6 +58,8 @@ GameMind は第 3 の道を用意します。ゲームのルールを普通の C
 | 🎲 **不確実性** | チャンスノード／Open-Loop · 隠し情報の決定化（ISMCTS）と信念モデル · 同時手番の Regret Matching · ポーカー型のゲーム向けの MCCFR（Discounted CFR） |
 | 🧠 **ニューラルネット** | pure C# のテンソル・自動微分・SIMD 行列積 · ResNet・ResMLP・Transformer · WDL・補助ヘッド · AdamW・Muon・EMA · ONNX や Sentis は不要 |
 | 🔁 **学習** | AlphaZero 型の自己対戦（Playout Cap Randomization・Forced Playouts・Reanalyse・対称性拡張） · SPRT と Elo によるリーグ学習 · 記録したプレイからのオフライン学習 · 小型モデルへの蒸留 |
+| 🏃 **連続的なゲーム** | 連続値の行動のサンプリング（`IActionSampler`、Progressive Widening と組み合わせ） · 毎フレーム呼ぶ反応遅延つきの思考器 `RealtimeController`（意思決定周期と行動の保持） · 2 レーンのリアルタイム・カード対戦のサンプル（判断ごとの説明つきリプレイ） |
+| 🤖 **Claude 連携** | 探索の事実だけを使う実況・解説（`LlmNarrator`） · 候補の手と事前確率の助言（`LlmActionAdvisor`） · 遅い層の方針決定（`LlmStrategist`） · 応答の記録と再生で再現できる（`CachingLlmClient`） · 公式 SDK による `GameMind.Claude` |
 | 💬 **説明** | 日本語・英語の説明文 · 相手の手の予測 · 反実仮想（「HP が半分だったら？」） · Integrated Gradients・Shapley 値・Attention Rollout |
 | 🎮 **Unity** | `GameMindRunner`（ワーカースレッド、WebGL では 1 フレーム数 ms ずつ） · インポート時に推論を照合する `.gmm` インポーター · 難易度プリセット · プレイログの記録 |
 | ✅ **安全網** | `RulesValidator`（浅い複製・非決定性・終わらない対局を検出） · 読み込み時にゲームとモデルの不一致を検出する指紋 · 全プラットフォームで推論を照合する同梱サンプル |
@@ -143,7 +145,7 @@ gamemind verify  Assets/AI/model.gmm --rules MyGame.Training.dll
 gamemind explain --rules MyGame.Training.dll --model runs/v1/model.gmm --moves 4,0
 ```
 
-`--rules` には、`GameDefinition`（ルール・エンコーダ・行動空間）を含む DLL か、組み込みのサンプル（`tictactoe`・`gomoku`・`battle`）を指定します。
+`--rules` には、`GameDefinition`（ルール・エンコーダ・行動空間）を含む DLL か、組み込みのサンプル（`tictactoe`・`gomoku`・`battle`・`lanes`）を指定します。
 
 ## サンプル
 
@@ -171,7 +173,9 @@ gamemind explain --rules MyGame.Training.dll --model runs/v1/model.gmm --moves 4
 | Leduc Hold'em での MCCFR の可搾取量 | 2.374 → **0.058** |
 | ツリー並列 4 スレッドの速度向上／ルート並列 | 3.4〜3.6 倍／4.4 倍 |
 | ResMLP 128×4 の推論（1 局面） | 約 **19 µs** |
-| テスト | .NET 216 件（CI で SIMD 幅 4 通り） · Unity EditMode 11 件 · WebGL ビルドをブラウザで動作確認 |
+| 砲撃戦（連続値）で 1 発目が当たる割合：15° 刻みの離散化 → サンプリング 128 候補 | 9/40 → **39/40** |
+| レーン攻城戦（リアルタイム・カード対戦）：反応遅延 0.5 秒の探索 AI 対 遅延なしの手書きの方針 | **20 戦 20 勝** |
+| テスト | .NET 254 件（CI で SIMD 幅 4 通り） · Unity EditMode 11 件 · WebGL ビルドをブラウザで動作確認 |
 
 ## 構成
 
@@ -202,6 +206,7 @@ UnityEngine を参照するのは `Unity` 層だけです。それ以外は nets
 | [導入ガイド](docs/guide/README.md) | 既存のゲームへの後付けの手順 |
 | [API リファレンス](docs/api/README.md) | すべての公開型（XML ドキュメントから生成） |
 | [設計書](docs/design/GameMind-design.html) | 目的・構成・アルゴリズム・根拠となる研究 |
+| [連続的なゲームと Claude 連携の設計](docs/design/continuous-and-llm.md) | M8 の方針（行動のサンプリング・意思決定周期・LLM の役割分担） |
 | [実装の経過](docs/progress.md) | マイルストーンごとの実装・判断・計測 |
 | [リリース手順](docs/release/README.md) | 版・NuGet・OpenUPM |
 

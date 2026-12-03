@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <RollForward>Major</RollForward>
+    <RootNamespace>GameMind.Claude</RootNamespace>
+    <AssemblyName>GameMind.Claude</AssemblyName>
+    <Nullable>disable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageId>GameMind.Claude</PackageId>
+    <Version>0.2.0</Version>
+    <Description>Claude (Anthropic API) client for GameMind's LLM layer: narration, action advice and strategy.</Description>
+    <Authors>GameMind contributors</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../GameMind/GameMind.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Anthropic" Version="13.16.0" />
+  </ItemGroup>
+</Project>

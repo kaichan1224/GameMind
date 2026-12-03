@@ -29,6 +29,10 @@
     <ProjectReference Include="../GameMind.Samples/GameMind.Samples.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- レーン攻城戦のリプレイ表示（gamemind lanes の html オプション） -->
+    <EmbeddedResource Include="../../demo/lanes/viewer.html" LogicalName="lanes-viewer.html" />
+  </ItemGroup>
+  <ItemGroup>
     <None Include="../GameMind/README.nuget.md" Pack="true" PackagePath="/README.md" Visible="false" />
     <None Include="../../docs/assets/icon-128.png" Pack="true" PackagePath="/icon.png" Visible="false" />
   </ItemGroup>

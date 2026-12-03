@@ -170,5 +170,57 @@ namespace GameMind.Tests.Explainability
             Assert.Equal(Snapshot(a.Original), Snapshot(b.Original));
             Assert.Equal(Snapshot(a.Modified), Snapshot(b.Modified));
         }
+
+        [Fact]
+        public void FindThresholdLocatesHpWhereAttackTurnsIntoHeal()
+        {
+            // 境目探索（M5 の残課題）：味方の HP を 120 から 1 へ下げると、どこで攻撃から回復に変わるか
+            var rules = new BattleRules();
+            var cf = new Counterfactual<BattleState, int>(rules, new BattleEvaluator(), BattleConfig(3000));
+            var state = LastStandBattle(120);
+            var t = cf.FindThreshold(state, 0, (s, v) => s.Hp[0] = (int)v, 120, 1, iterations: 10, seed: 2, label: "味方の HP", integer: true);
+            output.WriteLine(t.ToString());
+            Assert.True(t.Found);
+            Assert.False(IsHeal(state, 0, t.FromAction));
+            Assert.True(IsHeal(state, 0, t.ThresholdAction));
+            Assert.Equal(t.LastSameValue - 1f, t.Threshold); // 整数で隣り合うところまで詰める
+            Assert.InRange(t.Threshold, 80f, 119f); // HP 80 では回復（HpThresholdIsMonotone と同じ）
+            Assert.True(t.Searches <= 12);
+            Assert.Equal(120, state.Hp[0]); // 元の局面は変わらない
+
+            var ja = new JapaneseExplanationFormatter<int>(ActionNamer.From<int>((a, p) => BattleNameEn(state, a, p))) { NameSpacing = JapaneseNameSpacing.Auto };
+            string text = ja.Format(t);
+            output.WriteLine(text);
+            // ラベルは利用者の文章なので区切らない。行動名だけを区切る
+            Assert.Equal("味方の HPが " + t.LastSameValue + " までは " + BattleNameEn(state, t.FromAction, 0) + " を選び、"
+                + t.Threshold + " で Mend に変わります。", text);
+            output.WriteLine(new EnglishExplanationFormatter<int>(ActionNamer.From<int>((a, p) => BattleNameEn(state, a, p))).Format(t));
+
+            // 範囲の中で変わらなければ Found = false
+            var none = cf.FindThreshold(state, 0, (s, v) => s.Hp[0] = (int)v, 120, 119, seed: 2, integer: true);
+            Assert.False(none.Found);
+            Assert.Equal(2, none.Searches);
+            Assert.Contains("のままです", new JapaneseExplanationFormatter<int>().Format(none));
+        }
+
+        [Fact]
+        public void JapaneseNameSpacingSeparatesLatinNames()
+        {
+            var rules = new TicTacToeRules();
+            var agent = new MctsAgent<TicTacToeState, int>(rules, new RolloutEvaluator<TicTacToeState, int>(rules), new SearchConfig { Budget = SearchBudget.Simulations(800) });
+            var e = SearchExplainer.Explain(agent.Search(TicTacToeState.Parse("XX.OO...."), 0, 1));
+            var namer = ActionNamer.From<int>((a, p) => "Cell " + a);
+            string plain = new JapaneseExplanationFormatter<int>(namer).Format(e);
+            string spaced = new JapaneseExplanationFormatter<int>(namer) { NameSpacing = JapaneseNameSpacing.Auto }.Format(e);
+            output.WriteLine(plain);
+            output.WriteLine(spaced);
+            Assert.StartsWith("Cell 2を選びました。", plain);
+            Assert.StartsWith("Cell 2 を選びました。", spaced);
+            Assert.True(spaced.IndexOf('\u0001') < 0 && spaced.IndexOf('\u0002') < 0); // 名前の目印が残らない（序数比較）
+            // 日本語の名前には空白を入れない
+            var jaNamer = ActionNamer.From<int>((a, p) => "マス" + a);
+            Assert.Equal(new JapaneseExplanationFormatter<int>(jaNamer).Format(e),
+                new JapaneseExplanationFormatter<int>(jaNamer) { NameSpacing = JapaneseNameSpacing.Auto }.Format(e));
+        }
     }
 }

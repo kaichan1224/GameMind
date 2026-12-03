@@ -175,6 +175,13 @@ namespace GameMind
         /// <summary>Progressive Widening で常に候補にする最小の手数。</summary>
         public int WideningMinActions { get; set; } = 3;
 
+        /// <summary>
+        /// 行動のサンプリング：ルールが <see cref="IActionSampler{TState,TAction}"/> を実装していれば、展開時に合法手を列挙する代わりに
+        /// 最大この数の候補をサンプリングして枝にする（連続値の行動向け）。0 で無効（既定）。
+        /// <see cref="ProgressiveWidening"/> と一緒に使うと、事前確率の高い候補から少しずつ読む。
+        /// </summary>
+        public int SampledActions { get; set; }
+
         // ---------------- チャンス・再利用・並列 ----------------
 
         /// <summary>

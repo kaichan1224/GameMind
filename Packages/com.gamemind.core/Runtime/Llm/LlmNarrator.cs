@@ -1,0 +1,193 @@
+using System;
+using System.Globalization;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using GameMind.Explainability;
+using GameMind.Neural;
+
+namespace GameMind.Llm
+{
+    /// <summary>
+    /// 探索の説明（<see cref="Explanation{TAction}"/>）を、LLM で自然な実況・解説の文章にする。
+    /// <para>
+    /// LLM に渡すのは探索が出した事実（勝率・次点との差・想定進行・相手の予測・反実仮想）だけで、
+    /// 「与えた数値以外の事実を作らない」と指示する。LLM が失敗したら定型文（<see cref="Fallback"/>）を返すので、ゲームは止まらない。
+    /// </para>
+    /// </summary>
+    public sealed class LlmNarrator<TAction>
+    {
+        private readonly ILlmClient client;
+        private readonly IActionNamer<TAction> actionNamer;
+        private readonly IPlayerNamer playerNamer;
+
+        /// <param name="client">LLM（<see cref="CachingLlmClient"/> で包むと同じ説明を 2 度送らない）。</param>
+        /// <param name="gameDescription">ゲームの短い説明（system に入れる。変わらない文章にする）。</param>
+        /// <param name="actionNamer">行動の名前（null なら ToString）。</param>
+        /// <param name="playerNamer">プレイヤーの名前（null なら P0, P1…）。</param>
+        public LlmNarrator(ILlmClient client, string gameDescription, IActionNamer<TAction> actionNamer = null, IPlayerNamer playerNamer = null)
+        {
+            this.client = client ?? throw new ArgumentNullException(nameof(client));
+            GameDescription = gameDescription ?? "";
+            this.actionNamer = actionNamer ?? ActionNamer.Default<TAction>();
+            this.playerNamer = playerNamer ?? PlayerNamer.From();
+            Fallback = new JapaneseExplanationFormatter<TAction>(this.actionNamer, this.playerNamer);
+        }
+
+        /// <summary>ゲームの説明。</summary>
+        public string GameDescription { get; }
+
+        /// <summary>出力の言語（例："日本語"、"English"）。</summary>
+        public string Language { get; set; } = "日本語";
+
+        /// <summary>文体の指示（例："実況アナウンサー風に 2 文で"、"初心者向けにやさしく 3 文以内で"）。</summary>
+        public string Style { get; set; } = "対戦の解説者として、2〜3 文で簡潔に";
+
+        /// <summary>モデル名（null ならクライアントの既定）。</summary>
+        public string Model { get; set; }
+
+        /// <summary>出力の最大トークン数。</summary>
+        public int MaxTokens { get; set; } = 600;
+
+        /// <summary>LLM が失敗したときに使う定型文の書式。</summary>
+        public IExplanationFormatter<TAction> Fallback { get; set; }
+
+        /// <summary>直前の呼び出しで定型文に切り替えたか。</summary>
+        public bool LastUsedFallback { get; private set; }
+
+        /// <summary>直前の失敗の理由（成功なら null）。</summary>
+        public string LastError { get; private set; }
+
+        /// <summary>
+        /// 説明を文章にする。失敗したら <see cref="Fallback"/> の定型文を返す（例外を投げない。取り消しだけは伝える）。
+        /// </summary>
+        /// <param name="explanation">探索の説明。</param>
+        /// <param name="counterfactuals">反実仮想の結果（任意）。</param>
+        /// <param name="situation">局面の補足（任意、例："残り 3 ターン、AI の HP は 12"）。</param>
+        public async Task<string> NarrateAsync(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals = null,
+            string situation = null, CancellationToken cancellationToken = default)
+        {
+            if (explanation == null) throw new ArgumentNullException(nameof(explanation));
+            var request = BuildRequest(explanation, counterfactuals, situation);
+            try
+            {
+                var r = await client.CompleteAsync(request, cancellationToken).ConfigureAwait(false);
+                if (r.IsIncomplete || r.Text.Trim().Length == 0) throw new LlmException("incomplete response (" + r.StopReason + ")");
+                LastUsedFallback = false;
+                LastError = null;
+                return r.Text.Trim();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception e)
+            {
+                LastUsedFallback = true;
+                LastError = e.Message;
+                string text = Fallback.Format(explanation);
+                if (counterfactuals != null) text += "\n" + Fallback.Format(counterfactuals);
+                return text;
+            }
+        }
+
+        /// <summary>送る要求を組み立てる（送らない。プロンプトの確認・テスト用）。</summary>
+        public LlmRequest BuildRequest(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals = null, string situation = null)
+        {
+            var system = new StringBuilder();
+            system.Append("あなたはゲーム AI の思考を観客に伝える解説者です。\n");
+            system.Append("ユーザーから、AI の探索（モンテカルロ木探索）が出した事実が JSON で渡されます。\n");
+            system.Append("規則:\n");
+            system.Append("- JSON にある事実と数値だけを使う。JSON にない数値・手・事情を作らない。\n");
+            system.Append("- 勝率は百分率（整数）で、JSON の値を丸めて引用する。\n");
+            system.Append("- 「なぜその手か」を、次点との差・想定進行・相手の予測・反実仮想のうち重要なものから説明する。\n");
+            system.Append("- 前置きや見出しを付けず、解説の文章だけを出力する。\n");
+            if (GameDescription.Length > 0) system.Append("\nゲームの説明:\n").Append(GameDescription).Append('\n');
+
+            var user = new StringBuilder();
+            user.Append("出力の言語: ").Append(Language).Append('\n');
+            user.Append("文体: ").Append(Style).Append('\n');
+            if (!string.IsNullOrEmpty(situation)) user.Append("局面の補足: ").Append(situation).Append('\n');
+            user.Append("探索の事実:\n").Append(BuildFacts(explanation, counterfactuals).ToString()).Append('\n');
+
+            return new LlmRequest { Model = Model, System = system.ToString(), User = user.ToString(), MaxTokens = MaxTokens, Purpose = "narrate" };
+        }
+
+        /// <summary>LLM に渡す事実（JSON）。数値は百分率に丸めてある。</summary>
+        public JsonValue BuildFacts(Explanation<TAction> e, CounterfactualReport<TAction> counterfactuals = null)
+        {
+            int p = e.Player;
+            var o = JsonValue.NewObject();
+            o.Set("player", playerNamer.Name(p));
+            o.Set("simulations", e.Simulations);
+            o.Set("assessment", e.Assessment.ToString());
+            o.Set("win_rate_percent", Pct(e.WinRate));
+            if (e.IsProven) o.Set("proven_outcome", e.ProvenOutcome.ToString());
+            if (e.HasAction)
+            {
+                o.Set("chosen", Insight(e.Best, p));
+                if (e.HasRunnerUp)
+                {
+                    var r = Insight(e.RunnerUp, p);
+                    r.Set("win_rate_gap_points", Math.Round(e.RunnerUp.WinRateGap * 100.0, 1));
+                    o.Set("runner_up", r);
+                }
+                if (e.Alternatives != null && e.Alternatives.Count > 0)
+                {
+                    var alts = JsonValue.NewArray();
+                    foreach (var a in e.Alternatives) alts.Add(Insight(a, p));
+                    o.Set("other_candidates", alts);
+                }
+            }
+            if (e.PrincipalVariation != null && e.PrincipalVariation.Count > 0)
+            {
+                var pv = JsonValue.NewArray();
+                foreach (var s in e.PrincipalVariation)
+                    pv.Add(JsonValue.NewObject().Set("player", playerNamer.Name(s.Player)).Set("action", actionNamer.Name(s.Action, s.Player)));
+                o.Set("expected_line", pv);
+            }
+            if (e.OpponentPredictions != null && e.OpponentPredictions.Count > 0)
+            {
+                var preds = JsonValue.NewArray();
+                foreach (var op in e.OpponentPredictions)
+                {
+                    var acts = JsonValue.NewArray();
+                    foreach (var a in op.Actions)
+                        acts.Add(JsonValue.NewObject().Set("action", actionNamer.Name(a.Action, op.Player)).Set("probability_percent", Pct(a.Probability)));
+                    preds.Add(JsonValue.NewObject().Set("player", playerNamer.Name(op.Player)).Set("likely_actions", acts));
+                }
+                o.Set("opponent_predictions", preds);
+            }
+            if (e.IntuitionGaps != null && e.IntuitionGaps.Count > 0)
+            {
+                var gaps = JsonValue.NewArray();
+                foreach (var g in e.IntuitionGaps)
+                    gaps.Add(JsonValue.NewObject().Set("kind", g.Kind.ToString()).Set("action", actionNamer.Name(g.Insight.Action, p)));
+                o.Set("intuition_vs_search", gaps);
+            }
+            if (counterfactuals != null && counterfactuals.Results != null && counterfactuals.Results.Count > 0)
+            {
+                var cfs = JsonValue.NewArray();
+                foreach (var r in counterfactuals.Results)
+                {
+                    var c = JsonValue.NewObject().Set("if", r.Label ?? "").Set("decision_changes", r.BestActionChanged);
+                    if (r.BestActionChanged)
+                        c.Set("would_choose", actionNamer.Name(r.ModifiedBestAction, p));
+                    c.Set("win_rate_change_points", Math.Round(r.WinRateChange * 100.0, 1));
+                    cfs.Add(c);
+                }
+                o.Set("counterfactuals", cfs);
+            }
+            return o;
+        }
+
+        private JsonValue Insight(ActionInsight<TAction> a, int player) =>
+            JsonValue.NewObject()
+                .Set("action", actionNamer.Name(a.Action, player))
+                .Set("win_rate_percent", Pct(a.WinRate))
+                .Set("visit_share_percent", Pct(a.VisitShare))
+                .Set("intuition_rank", a.PriorRank);
+
+        private static double Pct(float f) => Math.Round(f * 100.0, MidpointRounding.AwayFromZero);
+    }
+}
