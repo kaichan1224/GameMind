@@ -143,9 +143,14 @@ gamemind arena   --rules MyGame.Training.dll --a runs/v1/model.gmm --b mcts --si
 gamemind export  runs/v1/model.gmm --rules MyGame.Training.dll --precision fp16 --out Assets/AI/model.gmm
 gamemind verify  Assets/AI/model.gmm --rules MyGame.Training.dll
 gamemind explain --rules MyGame.Training.dll --model runs/v1/model.gmm --moves 4,0
+gamemind models    --run runs/v1 --promote best
+gamemind accuracy  --rules MyGame.Training.dll --model runs/v1/best.gmm --data val.gmr
+gamemind dashboard --run runs/v1 --watch 60
 ```
 
 `--rules` には、`GameDefinition`（ルール・エンコーダ・行動空間）を含む DLL か、組み込みのサンプル（`tictactoe`・`gomoku`・`battle`・`lanes`）を指定します。
+
+学習の補助ツール：`train --snapshot-every 2 --validation val.gmr` は区切りごとのモデルを `runs/v1/models/` に残し、検証用の対局で精度を測ります。`gamemind models --run runs/v1 --promote best` はスナップショットの一覧を出し、最良のものを `best.gmm` にコピーします。`gamemind accuracy --rules ... --model ... --data val.gmr` は手の一致率（top-1・top-3）、勝敗の的中率、Brier スコア、勝率予測の較正表、序盤・中盤・終盤ごとの精度を出します。`gamemind dashboard --run runs/v1 --watch 60` は学習曲線・精度の推移・較正の図・モデル台帳をまとめた単体の `dashboard.html` を書き出します。
 
 ## サンプル
 
@@ -175,7 +180,7 @@ gamemind explain --rules MyGame.Training.dll --model runs/v1/model.gmm --moves 4
 | ResMLP 128×4 の推論（1 局面） | 約 **19 µs** |
 | 砲撃戦（連続値）で 1 発目が当たる割合：15° 刻みの離散化 → サンプリング 128 候補 | 9/40 → **39/40** |
 | レーン攻城戦（リアルタイム・カード対戦）：反応遅延 0.5 秒の探索 AI 対 遅延なしの手書きの方針 | **20 戦 20 勝** |
-| テスト | .NET 254 件（CI で SIMD 幅 4 通り） · Unity EditMode 11 件 · WebGL ビルドをブラウザで動作確認 |
+| テスト | .NET 261 件（CI で SIMD 幅 4 通り） · Unity EditMode 11 件 · WebGL ビルドをブラウザで動作確認 |
 
 ## 構成
 

@@ -29,7 +29,10 @@ namespace GameMind.Cli
   --fresh                   既存のチェックポイントを無視して最初から
   --eval-every <n>          n 反復ごとに純 MCTS（同じ探索回数）と対戦して記録（0 で無効）
   --eval-games <n> --eval-sims <n>
-出力: <dir>/checkpoint.ckpt, model.gmm（自己対戦用のネット）, train.log, metrics.jsonl, config.json";
+  --snapshot-every <n>      n 反復ごとにモデルを <dir>/models/iter-NNNN.gmm に残し、成績を iter-NNNN.json に書く（0 で無効）
+  --validation <logs.gmr>   検証用の対局。評価・スナップショットの反復で、手の一致率と勝率予測の較正を測る
+出力: <dir>/checkpoint.ckpt, model.gmm（自己対戦用のネット）, train.log, metrics.jsonl, config.json, models/
+進捗とモデルの一覧は gamemind dashboard --run <dir> で HTML にできる";
 
         public int Run(CliArgs args)
         {
@@ -72,6 +75,8 @@ namespace GameMind.Cli
                 int evalEvery = args.GetInt("eval-every", 0);
                 int evalGames = args.GetInt("eval-games", 40);
                 int evalSims = args.GetInt("eval-sims", 0);
+                int snapshotEvery = args.GetInt("snapshot-every", 0);
+                string validationPath = args.Get("validation");
                 string init = args.Get("init");
                 bool fresh = args.GetBool("fresh", false);
                 args.Get("rules"); args.Get("settings"); args.Get("game");
@@ -107,6 +112,15 @@ namespace GameMind.Cli
                     pipeline.Log = log.Line;
                     var total = Stopwatch.StartNew();
                     var arena = new Arena<TState, TAction>(game, sp);
+                    GmrHeader valHeader = null;
+                    List<GmrGame> valGames = null;
+                    if (validationPath != null)
+                    {
+                        valGames = GmrFormat.ReadAll(validationPath, out valHeader);
+                        var diff = GmrFormat.FindDifferences(valHeader, game.Encoder.Shape, game.ActionSpace.Size, game.Rules.PlayerCount, game.SchemaVersion);
+                        if (diff.Count > 0) throw new CliException("validation logs do not match the game: " + string.Join("; ", diff));
+                        log.Line($"validation: {valGames.Count} games from {validationPath}");
+                    }
                     while (pipeline.Iteration < iterations)
                     {
                         var rep = pipeline.RunIteration();
@@ -140,6 +154,28 @@ namespace GameMind.Cli
                             m.Set("evalWins", res.Wins);
                             m.Set("evalDraws", res.Draws);
                             m.Set("evalLosses", res.Losses);
+                        }
+                        bool snapshot = snapshotEvery > 0 && rep.Iteration % snapshotEvery == 0;
+                        bool evaluated = evalEvery > 0 && rep.Iteration % evalEvery == 0;
+                        if (valGames != null && (snapshot || evaluated))
+                        {
+                            var acc = ModelAccuracy.Evaluate(pipeline.PlayNetwork, valHeader, valGames);
+                            log.Line($"accuracy iter {rep.Iteration}: {acc}");
+                            m.Set("policyTop1", Math.Round(acc.PolicyTop1, 4));
+                            m.Set("policyTop3", Math.Round(acc.PolicyTop3, 4));
+                            m.Set("winnerAccuracy", Math.Round(acc.WinnerAccuracy, 4));
+                            m.Set("brier", Math.Round(acc.Brier, 4));
+                            m.Set("calibrationError", Math.Round(acc.CalibrationError, 4));
+                            m.Set("accuracy", acc.ToJson());
+                        }
+                        if (snapshot)
+                        {
+                            string models = Path.Combine(outDir, "models");
+                            Directory.CreateDirectory(models);
+                            string name = $"iter-{rep.Iteration:D4}";
+                            pipeline.SaveModel(Path.Combine(models, name + ".gmm"));
+                            File.WriteAllText(Path.Combine(models, name + ".json"), m.ToString());
+                            m.Set("snapshot", "models/" + name + ".gmm");
                         }
                         metrics.WriteLine(m.ToString());
                         if (minutes > 0 && total.Elapsed.TotalMinutes >= minutes)

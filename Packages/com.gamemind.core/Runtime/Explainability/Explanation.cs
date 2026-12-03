@@ -245,6 +245,12 @@ namespace GameMind.Explainability
         /// <summary>「読んで見つけた手」とみなす、改善方策 ÷ 事前確率の下限。</summary>
         public float UnderratedMinRatio { get; set; } = 2f;
 
+        /// <summary>
+        /// 「読んで見つけた手」とみなす、選ばれた手の事前確率 ÷ 事前確率の首位の上限。
+        /// 首位とほぼ同じ確率の手（直感でも有力だった手）を「目立たない手」と呼ばないため。
+        /// </summary>
+        public float UnderratedMaxPriorShare { get; set; } = 0.5f;
+
         /// <summary>事前確率が一様とみなす幅（最大 − 最小がこれ未満なら直感の比較をしない）。</summary>
         public float UniformPriorTolerance { get; set; } = 1e-3f;
     }

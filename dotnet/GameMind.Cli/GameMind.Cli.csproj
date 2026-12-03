@@ -31,6 +31,7 @@
   <ItemGroup>
     <!-- レーン攻城戦のリプレイ表示（gamemind lanes の html オプション） -->
     <EmbeddedResource Include="../../demo/lanes/viewer.html" LogicalName="lanes-viewer.html" />
+    <EmbeddedResource Include="Templates/dashboard.html" LogicalName="dashboard.html" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../GameMind/README.nuget.md" Pack="true" PackagePath="/README.md" Visible="false" />

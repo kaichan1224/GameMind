@@ -132,7 +132,10 @@ namespace GameMind.Explainability
                 // 読んで見つけた手：選ばれた手が事前確率の首位ではなく、探索で大きく評価を上げた
                 var best = all[bestIndex];
                 float bestPolicy = best.ImprovedPolicy > 0f ? best.ImprovedPolicy : best.VisitShare;
-                if (best.PriorRank > 1 && bestPolicy >= options.UnderratedMinRatio * Math.Max(best.Prior, 1e-6f))
+                float topPrior = 0f;
+                for (int i = 0; i < n; i++) topPrior = Math.Max(topPrior, all[i].Prior);
+                if (best.PriorRank > 1 && bestPolicy >= options.UnderratedMinRatio * Math.Max(best.Prior, 1e-6f)
+                    && best.Prior <= options.UnderratedMaxPriorShare * topPrior)
                     gaps.Add(new IntuitionGap<TAction>(IntuitionGapKind.Underrated, best));
                 // 一見有望な手：事前確率の上位なのに、読むと選ばれた手より勝率が十分低い（証明済みの負けも含む）
                 for (int i = 0; i < n; i++)

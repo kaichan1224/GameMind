@@ -90,6 +90,8 @@ namespace GameMind.Tests.Samples
             Assert.True(r.IsProven);
             Assert.Equal(1f, r.ProvenValues[0]);
             Assert.Equal(ProofStatus.Win, r.Actions.First(a => a.Action == r.BestAction).Proof);
+            // 想定進行は選ばれた手（証明済みの勝ち）から始まる。訪問回数の多い別の手ではない
+            Assert.Equal(r.BestAction, r.PrincipalVariation[0].Action);
         }
 
         [Fact]
@@ -106,6 +108,21 @@ namespace GameMind.Tests.Samples
             Assert.Equal(ProofStatus.Win, r.Actions.First(a => a.Action == r.BestAction).Proof);
             Assert.True(r.IsProven);
             Assert.Equal(1f, r.ProvenValues[0]);
+            Assert.Equal(r.BestAction, r.PrincipalVariation[0].Action);
+        }
+
+        [Fact]
+        public void PrincipalVariationStartsWithTheProvenWin()
+        {
+            // 黒番で横の活三。活四にする手で勝ちが早く証明され、訪問回数は他の手より少ないまま止まる。
+            // 想定進行は（訪問回数の多い手ではなく）選ばれた証明済みの勝ち手から始まること
+            var s = Board((7, 5, 'X'), (7, 6, 'X'), (7, 7, 'X'), (0, 0, 'O'), (0, 1, 'O'), (0, 2, 'O'));
+            Assert.Equal(0, s.Turn);
+            var config = new SearchConfig { Budget = SearchBudget.Simulations(800), UseSolver = true, UseGumbel = true, GumbelSampledActions = 16 };
+            var r = Searcher(config).Search(s, 0, 4);
+            output.WriteLine($"best=({r.BestAction / 15},{r.BestAction % 15}) proven={r.IsProven} sims={r.Simulations} pv={string.Join(" ", r.PrincipalVariation)}");
+            Assert.Equal(ProofStatus.Win, r.Actions.First(a => a.Action == r.BestAction).Proof);
+            Assert.Equal(r.BestAction, r.PrincipalVariation[0].Action);
         }
 
         [Fact]
