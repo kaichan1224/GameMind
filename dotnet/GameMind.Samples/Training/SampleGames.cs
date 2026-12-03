@@ -154,6 +154,12 @@ namespace GameMind.Samples.Training
         /// <summary>残差ブロック数（設定 "blocks"）。</summary>
         public int Blocks { get; set; } = 4;
 
+        /// <summary>
+        /// 比較用の純 MCTS の評価器（設定 "baseline"）："rollout"（既定、ランダム・ロールアウト）か "heuristic"（<see cref="GomokuEvaluator"/>、
+        /// 連の窓を数える手書きの評価）。15×15 ではランダム・ロールアウトが弱すぎるので heuristic を使う。
+        /// </summary>
+        public string Baseline { get; set; } = "rollout";
+
         /// <inheritdoc />
         public override string Name => "gomoku";
 
@@ -183,7 +189,13 @@ namespace GameMind.Samples.Training
             if (Network == "resmlp" && settings.Get("channels") == null) Channels = 128;
             Channels = settings.GetInt("channels", Channels);
             Blocks = settings.GetInt("blocks", Blocks);
+            Baseline = settings.GetString("baseline", Baseline).ToLowerInvariant();
+            if (Baseline != "rollout" && Baseline != "heuristic") throw new ArgumentException("baseline must be rollout or heuristic");
         }
+
+        /// <inheritdoc />
+        public override IEvaluator<GomokuState, int> CreateBaselineEvaluator() =>
+            Baseline == "heuristic" ? new GomokuEvaluator() : base.CreateBaselineEvaluator();
 
         /// <inheritdoc />
         public override GomokuState CreateInitialState(IRng rng) => GomokuState.Create(BoardSize);

@@ -144,9 +144,14 @@ gamemind arena   --rules MyGame.Training.dll --a runs/v1/model.gmm --b mcts --si
 gamemind export  runs/v1/model.gmm --rules MyGame.Training.dll --precision fp16 --out Assets/AI/model.gmm
 gamemind verify  Assets/AI/model.gmm --rules MyGame.Training.dll
 gamemind explain --rules MyGame.Training.dll --model runs/v1/model.gmm --moves 4,0
+gamemind models    --run runs/v1 --promote best
+gamemind accuracy  --rules MyGame.Training.dll --model runs/v1/best.gmm --data val.gmr
+gamemind dashboard --run runs/v1 --watch 60
 ```
 
 `--rules` takes the DLL with your `GameDefinition` (rules, encoder and action space), or a built-in sample: `tictactoe`, `gomoku`, `battle` or `lanes`.
+
+Training tools: `train --snapshot-every 2 --validation val.gmr` keeps a model per checkpoint under `runs/v1/models/` and measures it on held-out games. `gamemind models --run runs/v1 --promote best` lists the snapshots and copies the best one to `best.gmm`. `gamemind accuracy --rules ... --model ... --data val.gmr` reports move agreement (top-1/top-3), winner accuracy, Brier score, a calibration table for the win-rate prediction and a breakdown by game phase. `gamemind dashboard --run runs/v1 --watch 60` writes a self-contained `dashboard.html` with the learning curves, accuracy over time, the calibration chart and the model ledger.
 
 ## Samples
 
@@ -176,7 +181,7 @@ All numbers are from this repository's tests and experiments; [`docs/progress/`]
 | ResMLP 128×4 inference, single position | about **19 µs** |
 | Artillery (continuous aim), first-shot hit rate: 15° grid → 128 sampled candidates | 9/40 → **39/40** |
 | Lane Siege (real-time card battle): search AI with a 0.5 s reaction delay vs a hand-written policy with none | **20 wins in 20 games** |
-| Tested | 254 .NET tests on 4 SIMD widths in CI · 11 Unity EditMode tests · WebGL build played in a browser |
+| Tested | 257 .NET tests on 4 SIMD widths in CI · 11 Unity EditMode tests · WebGL build played in a browser |
 
 ## Architecture
 

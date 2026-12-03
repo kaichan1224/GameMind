@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>学習ダッシュボード — GameMind</title>
+<style>
+/* VOICE: 計器盤のように冷静。数字が主役、飾りなし
+   IDEA: 学習の実行を「カルテ」として読む：いまの強さ → 推移 → 予測の当たり方 → モデル台帳
+   PICTURE: 先頭に推移のグラフ（対 MCTS の勝率と損失）、その下に較正図（予測した勝率と実際）
+   COLOUR and TYPE: 白／夜は濃紺。強さ = 藍、損失 = 灰、較正 = 朱。Noto Sans JP
+   LAYOUT: 1 列、幅 1240px まで。指標 → グラフ 2 枚 → 較正と区間 → 台帳 → ログ */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0f1420);--panel:light-dark(#f6f7f9,#161d2c);--ink:light-dark(#141821,#e8ebf2);
+  --muted:light-dark(#5d6573,#9aa3b5);--line:light-dark(#e2e5ea,#283247);
+  --a:light-dark(#2846c8,#7b95ff);--b:light-dark(#8a909c,#7d8597);--c:light-dark(#d2462f,#ff7a61);--good:light-dark(#1f8a52,#4fd18b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",-apple-system,"Hiragino Sans",sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:clamp(20px,3vw,40px) max(4vw,16px)}
+h1{font-size:clamp(26px,3.4vw,40px);line-height:1.1;margin:4px 0 8px;text-wrap:balance}
+h2{font-size:19px;margin:36px 0 10px}
+.sub{color:var(--muted);font-size:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:22px 0 6px}
+.kpi{background:var(--panel);border-radius:12px;padding:14px 16px}
+.kpi .k{font-size:13px;color:var(--muted)}.kpi .v{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.2}
+.kpi .d{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.kpi .up{color:var(--good)}.kpi .down{color:var(--c)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+@media(max-width:820px){.grid2{grid-template-columns:1fr}}
+.card{background:var(--panel);border-radius:12px;padding:14px 16px}
+.card h3{margin:0 0 4px;font-size:15px}.card p{margin:0 0 8px;color:var(--muted);font-size:13px}
+.fig{position:relative;min-height:260px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--muted)}.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th{color:var(--muted);font-weight:500;font-size:13px}th:first-child,td:first-child,td.l{text-align:left}
+tr.best td{font-weight:700}tr.best td:first-child::after{content:" 最良";color:var(--good);font-size:12px}
+.bar{height:8px;border-radius:4px;background:var(--a)}
+pre{background:var(--panel);border-radius:12px;padding:12px 14px;font-size:12.5px;line-height:1.5;overflow-x:auto;max-height:360px}
+.empty{color:var(--muted);font-size:14px;padding:30px 0;text-align:center}
+.note{font-size:13px;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body>
+<main>
+  <div class="sub" id="meta"></div>
+  <h1 id="title">学習ダッシュボード</h1>
+  <div class="sub" id="net"></div>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="grid2" style="margin-top:20px">
+    <section class="card"><h3>強さの推移</h3><p>純 MCTS（同じ探索回数）との対戦の得点率。50% が互角</p>
+      <div class="fig" id="figEval"></div><div class="legend"><span><i style="background:var(--a)"></i>対 MCTS 得点率</span></div></section>
+    <section class="card"><h3>学習の損失</h3><p>自己対戦のデータに対する損失（下がるほど学習が進んでいる）</p>
+      <div class="fig" id="figLoss"></div><div class="legend"><span><i style="background:var(--a)"></i>方策</span><span><i style="background:var(--b)"></i>価値</span></div></section>
+  </div>
+
+  <h2>予測はどれだけ当たるか</h2>
+  <div class="grid2">
+    <section class="card"><h3>勝率予測の較正</h3><p id="calNote">予測した勝率（横）と、その局面から実際に勝った割合（縦）。対角線に近いほど正直な予測</p>
+      <div class="fig" id="figCal"></div></section>
+    <section class="card"><h3>精度の推移と局面の区間</h3><p>手の一致率（教師と同じ手を選ぶ）と勝敗の的中率</p>
+      <div class="fig" id="figAcc" style="min-height:200px"></div>
+      <div class="legend"><span><i style="background:var(--a)"></i>手の一致率</span><span><i style="background:var(--c)"></i>勝敗の的中率</span></div>
+      <div class="scroll" style="margin-top:10px"><table id="phases"></table></div></section>
+  </div>
+
+  <h2>モデルの台帳</h2>
+  <div class="scroll"><table id="models"></table></div>
+  <div class="note">最良：対 MCTS の得点率が最も高いもの（同じなら Brier が小さいもの）。<code>gamemind models --run &lt;dir&gt; --promote best</code> で best.gmm にできる。</div>
+
+  <div id="extraWrap"></div>
+
+  <h2>ログ（最新 40 行）</h2>
+  <pre id="log"></pre>
+</main>
+<script id="data" type="application/json">/*DATA*/null</script>
+<script>
+{
+const D = JSON.parse(document.getElementById("data").textContent) || {metrics: [], snapshots: [], log: [], extraAccuracy: []};
+if (D.refresh > 0) setTimeout(() => location.reload(), D.refresh * 1000);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const pct = (v, d = 1) => v == null ? "—" : (v * 100).toFixed(d) + "%";
+const num = (v, d = 3) => v == null ? "—" : Number(v).toFixed(d);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const M = D.metrics || [];
+const last = M[M.length - 1] || {};
+const evals = M.filter(m => m.evalScore != null);
+const accs = M.filter(m => m.policyTop1 != null);
+const lastEval = evals[evals.length - 1], prevEval = evals[evals.length - 2];
+const lastAcc = accs[accs.length - 1];
+const hours = s => s >= 3600 ? (s / 3600).toFixed(1) + " 時間" : Math.round(s / 60) + " 分";
+
+document.getElementById("meta").textContent = `${D.run || ""}　更新 ${D.generated || ""}` + (D.refresh > 0 ? `（${D.refresh} 秒ごとに再読み込み）` : "");
+document.getElementById("net").textContent = (D.header || "").replace(/^\S+\s/, "");
+document.getElementById("title").textContent = lastEval
+  ? `反復 ${lastEval.iteration}：純 MCTS に対して得点率 ${pct(lastEval.evalScore, 0)}（Elo ${lastEval.evalElo >= 0 ? "+" : ""}${Math.round(lastEval.evalElo)}）`
+  : M.length ? `反復 ${last.iteration}：学習中（対戦評価はまだ）` : "まだ記録がありません";
+
+const kpi = (k, v, d, cls) => `<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div><div class="d ${cls || ""}">${d || ""}</div></div>`;
+const delta = (a, b, f) => a == null || b == null ? "" : (a - b >= 0 ? "▲ " : "▼ ") + f(Math.abs(a - b));
+document.getElementById("kpis").innerHTML = [
+  kpi("対 MCTS 得点率", lastEval ? pct(lastEval.evalScore, 0) : "—", lastEval ? `${lastEval.evalWins} 勝 ${lastEval.evalDraws} 分 ${lastEval.evalLosses} 敗 ` + delta(lastEval.evalScore, prevEval?.evalScore, v => pct(v, 0)) : "", prevEval && lastEval.evalScore < prevEval.evalScore ? "down" : "up"),
+  kpi("手の一致率", lastAcc ? pct(lastAcc.policyTop1) : "—", lastAcc ? `上位 3 手 ${pct(lastAcc.policyTop3)}` : "検証データなし"),
+  kpi("勝敗の的中率", lastAcc ? pct(lastAcc.winnerAccuracy) : "—", lastAcc ? `Brier ${num(lastAcc.brier)}（50% 固定なら 0.250）` : ""),
+  kpi("較正誤差 ECE", lastAcc ? num(lastAcc.calibrationError) : "—", "予測と実際の勝率のずれ"),
+  kpi("学習時間", last.elapsedSeconds != null ? hours(last.elapsedSeconds) : "—", `${M.length} 反復・${(last.samples ?? 0).toLocaleString()} 局面`),
+].join("");
+
+function line(id, series, opt) {
+  const el = document.getElementById(id);
+  if (!series.some(s => s.pts.length)) { el.innerHTML = `<div class="empty">${opt.empty}</div>`; return; }
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); el.appendChild(svg);
+  const draw = () => {
+    const W = el.clientWidth, H = el.clientHeight, L = 44, R = 12, T = 10, B = 26;
+    const xs = series.flatMap(s => s.pts.map(p => p[0])), x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + 1);
+    let y0 = opt.y0 ?? Math.min(...series.flatMap(s => s.pts.map(p => p[1]))), y1 = opt.y1 ?? Math.max(...series.flatMap(s => s.pts.map(p => p[1])));
+    if (y1 - y0 < 1e-6) y1 = y0 + 1;
+    const X = v => L + (v - x0) / (x1 - x0) * (W - L - R), Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+    let g = "";
+    for (let i = 0; i <= 4; i++) { const v = y0 + (y1 - y0) * i / 4; g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${css("--line")}"/><text x="${L - 6}" y="${Y(v) + 4}" font-size="11" text-anchor="end" fill="${css("--muted")}">${opt.fmt(v)}</text>`; }
+    if (opt.ref != null) g += `<line x1="${L}" x2="${W - R}" y1="${Y(opt.ref)}" y2="${Y(opt.ref)}" stroke="${css("--muted")}" stroke-dasharray="4 4"/>`;
+    const ticks = W < 520 ? 3 : 6;
+    for (let i = 0; i <= ticks; i++) { const v = Math.round(x0 + (x1 - x0) * i / ticks); g += `<text x="${X(v)}" y="${H - 6}" font-size="11" text-anchor="middle" fill="${css("--muted")}">${v}</text>`; }
+    for (const s of series) {
+      if (!s.pts.length) continue;
+      g += `<polyline fill="none" stroke="${css(s.color)}" stroke-width="2" points="${s.pts.map(p => X(p[0]) + "," + Y(p[1])).join(" ")}"/>`;
+      if (s.dots) g += s.pts.map(p => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="3" fill="${css(s.color)}"/>`).join("");
+    }
+    svg.innerHTML = g;
+  };
+  new ResizeObserver(draw).observe(el);
+}
+line("figEval", [{pts: evals.map(m => [m.iteration, m.evalScore]), color: "--a", dots: true}], {y0: 0, y1: 1, ref: 0.5, fmt: v => Math.round(v * 100) + "%", empty: "対戦評価がまだありません（train の --eval-every）"});
+line("figLoss", [{pts: M.map(m => [m.iteration, m.policyLoss]), color: "--a"}, {pts: M.map(m => [m.iteration, m.valueLoss]), color: "--b"}], {y0: 0, fmt: v => v.toFixed(2), empty: "まだ記録がありません"});
+line("figAcc", [{pts: accs.map(m => [m.iteration, m.policyTop1]), color: "--a", dots: true}, {pts: accs.map(m => [m.iteration, m.winnerAccuracy]), color: "--c", dots: true}], {y0: 0, y1: 1, fmt: v => Math.round(v * 100) + "%", empty: "検証データがありません（train の --validation）"});
+
+// 較正図
+const extra = D.extraAccuracy || [];
+const calSrc = extra.length ? extra[extra.length - 1] : lastAcc?.accuracy;
+{
+  const el = document.getElementById("figCal");
+  if (!calSrc) el.innerHTML = `<div class="empty">検証データがありません</div>`;
+  else {
+    document.getElementById("calNote").textContent += extra.length ? `（${calSrc.model || ""} / ${calSrc.data || ""}）` : `（反復 ${lastAcc.iteration}）`;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); el.appendChild(svg);
+    const draw = () => {
+      const W = el.clientWidth, H = el.clientHeight, L = 44, R = 12, T = 10, B = 30, S = Math.min(W - L - R, H - T - B);
+      const X = v => L + v * S, Y = v => T + (1 - v) * S, maxN = Math.max(...calSrc.calibration.map(b => b.count), 1);
+      let g = `<rect x="${L}" y="${T}" width="${S}" height="${S}" fill="none" stroke="${css("--line")}"/><line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="${css("--muted")}" stroke-dasharray="4 4"/>`;
+      for (let i = 0; i <= 4; i++) { const v = i / 4; g += `<text x="${L - 6}" y="${Y(v) + 4}" font-size="11" text-anchor="end" fill="${css("--muted")}">${v * 100}%</text><text x="${X(v)}" y="${T + S + 16}" font-size="11" text-anchor="middle" fill="${css("--muted")}">${v * 100}%</text>`; }
+      const pts = calSrc.calibration.filter(b => b.count > 0);
+      g += `<polyline fill="none" stroke="${css("--c")}" stroke-width="2" points="${pts.map(b => X(b.predicted) + "," + Y(b.actual)).join(" ")}"/>`;
+      g += pts.map(b => `<circle cx="${X(b.predicted)}" cy="${Y(b.actual)}" r="${3 + 6 * Math.sqrt(b.count / maxN)}" fill="${css("--c")}" fill-opacity=".35" stroke="${css("--c")}"><title>${Math.round(b.low * 100)}〜${Math.round(b.high * 100)}%: ${b.count} 局面、予測 ${pct(b.predicted)}、実際 ${pct(b.actual)}</title></circle>`).join("");
+      svg.innerHTML = g;
+    };
+    new ResizeObserver(draw).observe(el);
+  }
+}
+
+// 区間ごとの精度
+{
+  const ph = calSrc?.phases || [];
+  const name = {opening: "序盤", middle: "中盤", endgame: "終盤"};
+  document.getElementById("phases").innerHTML = ph.length ? `<tr><th>区間</th><th>局面</th><th>手の一致率</th><th>勝敗の的中率</th><th>Brier</th></tr>` +
+    ph.map(p => `<tr><td>${name[p.phase] || esc(p.phase)}</td><td>${p.count.toLocaleString()}</td><td>${pct(p.policyTop1)}</td><td>${pct(p.winnerAccuracy)}</td><td>${num(p.brier)}</td></tr>`).join("") : "";
+}
+
+// 台帳
+{
+  const S = D.snapshots || [];
+  const el = document.getElementById("models");
+  el.innerHTML = S.length ? `<tr><th>反復</th><th>経過</th><th>対 MCTS</th><th>Elo</th><th>手の一致</th><th>勝敗的中</th><th>Brier</th><th>ECE</th><th>サイズ</th><th>ファイル</th></tr>` +
+    S.slice().reverse().map(s => `<tr class="${s.best ? "best" : ""}"><td>${s.iteration}</td><td>${s.elapsedSeconds != null ? hours(s.elapsedSeconds) : "—"}</td><td>${pct(s.evalScore, 0)}</td><td>${s.evalElo != null ? Math.round(s.evalElo) : "—"}</td><td>${pct(s.policyTop1)}</td><td>${pct(s.winnerAccuracy)}</td><td>${num(s.brier)}</td><td>${num(s.calibrationError)}</td><td>${(s.sizeBytes / 1024).toFixed(0)} KB</td><td class="l">${esc(s.file)}</td></tr>`).join("")
+    : `<tr><td class="empty">スナップショットがありません（train の --snapshot-every）</td></tr>`;
+}
+
+// 追加の精度（accuracy --json）
+if (extra.length) {
+  document.getElementById("extraWrap").innerHTML = `<h2>別に測った精度</h2><div class="scroll"><table><tr><th>モデル</th><th>データ</th><th>局面</th><th>手の一致</th><th>上位 3 手</th><th>勝敗的中</th><th>Brier</th><th>ECE</th></tr>` +
+    extra.map(a => `<tr><td class="l">${esc(a.model)}</td><td class="l">${esc(a.data)}</td><td>${a.samples.toLocaleString()}</td><td>${pct(a.policyTop1)}</td><td>${pct(a.policyTop3)}</td><td>${pct(a.winnerAccuracy)}</td><td>${num(a.brier)}</td><td>${num(a.calibrationError)}</td></tr>`).join("") + `</table></div>`;
+}
+document.getElementById("log").textContent = (D.log || []).join("\n") || "—";
+}
+</script>
+</body>
+</html>
