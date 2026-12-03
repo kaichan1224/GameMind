@@ -114,7 +114,7 @@ namespace GameMind.Cli
                 var m = s.Metrics;
                 Console.WriteLine($"{(s == best ? "* " : "  ")}{s.Iteration,4}   {Hours(m.GetNumber("elapsedSeconds", 0)),7}   {Pct(m, "evalScore"),7}   {Num(m, "evalElo", "F0"),5}   {Pct(m, "policyTop1"),7}   {Pct(m, "winnerAccuracy"),7}   {Num(m, "brier", "F3"),5}   {Num(m, "calibrationError", "F3"),5}   {s.ModelFile}");
             }
-            Console.WriteLine("* が最良");
+            Console.WriteLine("* が最良（前後と平均した得点率が首位と誤差の範囲で並ぶなら新しい方。確かめるには arena で対局数を増やす）");
             if (promote != null)
             {
                 var chosen = promote == "best" ? best : snaps.FirstOrDefault(x => x.Iteration.ToString(CultureInfo.InvariantCulture) == promote);
@@ -276,17 +276,53 @@ namespace GameMind.Cli
             return list;
         }
 
-        /// <summary>最良：対 MCTS の成績が最も高いもの、同じなら Brier が小さいもの、どちらもなければ最新。</summary>
+        /// <summary>
+        /// 最良のスナップショット。少ない対局の評価はぶれが大きい（20 局で ±165 Elo 程度）ため、
+        /// 前後の評価済みスナップショットと平均した得点率で比べ、首位との差がその標準誤差（0.5 ÷ √対局数）以内なら
+        /// 新しい方を選ぶ（学習が進んだモデルを優先する）。評価がなければ Brier が小さい方、さらに新しい方。
+        /// </summary>
         public static Snapshot Best(List<Snapshot> snaps)
         {
-            Snapshot best = null;
-            foreach (var s in snaps)
+            if (snaps.Count == 0) return null;
+            var evaluated = new List<int>();
+            for (int i = 0; i < snaps.Count; i++)
+                if (snaps[i].Metrics.Get("evalScore") != null) evaluated.Add(i);
+            if (evaluated.Count == 0)
             {
-                if (best == null) { best = s; continue; }
-                double a = s.Metrics.GetNumber("evalScore", -1), b = best.Metrics.GetNumber("evalScore", -1);
-                double ba = s.Metrics.GetNumber("brier", 1), bb = best.Metrics.GetNumber("brier", 1);
-                if (a > b + 1e-9 || (Math.Abs(a - b) <= 1e-9 && (ba < bb - 1e-9 || (Math.Abs(ba - bb) <= 1e-9 && s.Iteration > best.Iteration)))) best = s;
+                Snapshot b = null;
+                foreach (var s in snaps)
+                {
+                    if (b == null) { b = s; continue; }
+                    double ba = s.Metrics.GetNumber("brier", 1), bb = b.Metrics.GetNumber("brier", 1);
+                    if (ba < bb - 1e-9 || (Math.Abs(ba - bb) <= 1e-9 && s.Iteration > b.Iteration)) b = s;
+                }
+                return b;
             }
+            var smoothed = new double[evaluated.Count];
+            var games = new double[evaluated.Count];
+            for (int k = 0; k < evaluated.Count; k++)
+            {
+                double sum = 0, total = 0;
+                for (int j = Math.Max(0, k - 1); j <= Math.Min(evaluated.Count - 1, k + 1); j++)
+                {
+                    var m = snaps[evaluated[j]].Metrics;
+                    double n = m.GetNumber("evalWins", 0) + m.GetNumber("evalDraws", 0) + m.GetNumber("evalLosses", 0);
+                    if (n <= 0) n = 1;
+                    sum += m.GetNumber("evalScore", 0) * n;
+                    total += n;
+                }
+                smoothed[k] = sum / total;
+                games[k] = total;
+            }
+            int top = 0;
+            for (int k = 1; k < evaluated.Count; k++) if (smoothed[k] > smoothed[top]) top = k;
+            double threshold = smoothed[top] - 0.5 / Math.Sqrt(games[top]);
+            int pick = top;
+            for (int k = evaluated.Count - 1; k > top; k--)
+            {
+                if (smoothed[k] >= threshold) { pick = k; break; }
+            }
+            var best = snaps[evaluated[pick]];
             return best;
         }
     }

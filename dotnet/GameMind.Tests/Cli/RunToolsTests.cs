@@ -91,6 +91,29 @@ namespace GameMind.Tests.Cli
             Assert.Contains("スナップショットがありません", mo);
         }
 
+        [Theory]
+        // 20 局の評価はぶれる：首位（反復 2 の 65%）と誤差の範囲で並ぶ新しいモデル（反復 6）を選ぶ
+        [InlineData("0.2,0.65,0.45,0.45,0.55,0.45", 6)]
+        // 早い時期に明らかに強く、その後落ちた：落ちる前の新しい方（反復 2）を選ぶ
+        [InlineData("0.9,0.9,0.9,0.2,0.1,0.1", 2)]
+        public void BestSnapshotSmoothsNoisyEvaluations(string scores, int expected)
+        {
+            string run = Path.Combine(dir, "noisy");
+            Directory.CreateDirectory(Path.Combine(run, "models"));
+            var list = scores.Split(',');
+            for (int i = 0; i < list.Length; i++)
+            {
+                string name = Path.Combine(run, "models", $"iter-{i + 1:D4}");
+                File.WriteAllBytes(name + ".gmm", new byte[] { 0 });
+                double score = double.Parse(list[i], System.Globalization.CultureInfo.InvariantCulture);
+                int wins = (int)Math.Round(score * 20);
+                File.WriteAllText(name + ".json", $"{{\"iteration\":{i + 1},\"evalScore\":{list[i]},\"evalWins\":{wins},\"evalDraws\":0,\"evalLosses\":{20 - wins}}}");
+            }
+            var (code, output) = Run("models", "--run", run, "--promote", "best");
+            Assert.True(code == 0, output);
+            Assert.Contains($"promoted iteration {expected} ", output);
+        }
+
         [Fact]
         public void AccuracyMeasuresCalibrationAgainstOutcomes()
         {

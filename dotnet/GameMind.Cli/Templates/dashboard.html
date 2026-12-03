@@ -134,26 +134,36 @@ function line(id, series, opt) {
   new ResizeObserver(draw).observe(el);
 }
 line("figEval", [{pts: evals.map(m => [m.iteration, m.evalScore]), color: "--a", dots: true}], {y0: 0, y1: 1, ref: 0.5, fmt: v => Math.round(v * 100) + "%", empty: "対戦評価がまだありません（train の --eval-every）"});
-line("figLoss", [{pts: M.map(m => [m.iteration, m.policyLoss]), color: "--a"}, {pts: M.map(m => [m.iteration, m.valueLoss]), color: "--b"}], {y0: 0, fmt: v => v.toFixed(2), empty: "まだ記録がありません"});
+// 学習ステップのなかった反復（リプレイが溜まるまで）は損失 0 と記録されるので描かない
+const trained = M.filter(m => m.trainSeconds > 0 || m.policyLoss > 0);
+line("figLoss", [{pts: trained.map(m => [m.iteration, m.policyLoss]), color: "--a"}, {pts: trained.map(m => [m.iteration, m.valueLoss]), color: "--b"}], {y0: 0, fmt: v => v.toFixed(2), empty: "まだ記録がありません"});
 line("figAcc", [{pts: accs.map(m => [m.iteration, m.policyTop1]), color: "--a", dots: true}, {pts: accs.map(m => [m.iteration, m.winnerAccuracy]), color: "--c", dots: true}], {y0: 0, y1: 1, fmt: v => Math.round(v * 100) + "%", empty: "検証データがありません（train の --validation）"});
 
-// 較正図
+// 較正図：この実行の最新の精度を主に、--accuracy で渡した結果を薄い線で重ねる
 const extra = D.extraAccuracy || [];
-const calSrc = extra.length ? extra[extra.length - 1] : lastAcc?.accuracy;
+const calSeries = [];
+if (lastAcc?.accuracy) calSeries.push({src: lastAcc.accuracy, label: `反復 ${lastAcc.iteration}`, color: "--c", main: true});
+extra.forEach((a, i) => calSeries.push({src: a, label: `${a.model || ""} / ${a.data || ""}`, color: ["--a", "--b", "--muted"][i % 3], main: !lastAcc?.accuracy && i === extra.length - 1}));
+const calSrc = (calSeries.find(c => c.main) || calSeries[0])?.src;
 {
   const el = document.getElementById("figCal");
-  if (!calSrc) el.innerHTML = `<div class="empty">検証データがありません</div>`;
+  if (!calSeries.length) el.innerHTML = `<div class="empty">検証データがありません</div>`;
   else {
-    document.getElementById("calNote").textContent += extra.length ? `（${calSrc.model || ""} / ${calSrc.data || ""}）` : `（反復 ${lastAcc.iteration}）`;
+    const leg = document.createElement("div"); leg.className = "legend";
+    leg.innerHTML = calSeries.map(c => `<span><i style="background:var(${c.color})"></i>${esc(c.label)}</span>`).join("");
+    el.after(leg);
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); el.appendChild(svg);
     const draw = () => {
       const W = el.clientWidth, H = el.clientHeight, L = 44, R = 12, T = 10, B = 30, S = Math.min(W - L - R, H - T - B);
-      const X = v => L + v * S, Y = v => T + (1 - v) * S, maxN = Math.max(...calSrc.calibration.map(b => b.count), 1);
+      const X = v => L + v * S, Y = v => T + (1 - v) * S;
       let g = `<rect x="${L}" y="${T}" width="${S}" height="${S}" fill="none" stroke="${css("--line")}"/><line x1="${X(0)}" y1="${Y(0)}" x2="${X(1)}" y2="${Y(1)}" stroke="${css("--muted")}" stroke-dasharray="4 4"/>`;
       for (let i = 0; i <= 4; i++) { const v = i / 4; g += `<text x="${L - 6}" y="${Y(v) + 4}" font-size="11" text-anchor="end" fill="${css("--muted")}">${v * 100}%</text><text x="${X(v)}" y="${T + S + 16}" font-size="11" text-anchor="middle" fill="${css("--muted")}">${v * 100}%</text>`; }
-      const pts = calSrc.calibration.filter(b => b.count > 0);
-      g += `<polyline fill="none" stroke="${css("--c")}" stroke-width="2" points="${pts.map(b => X(b.predicted) + "," + Y(b.actual)).join(" ")}"/>`;
-      g += pts.map(b => `<circle cx="${X(b.predicted)}" cy="${Y(b.actual)}" r="${3 + 6 * Math.sqrt(b.count / maxN)}" fill="${css("--c")}" fill-opacity=".35" stroke="${css("--c")}"><title>${Math.round(b.low * 100)}〜${Math.round(b.high * 100)}%: ${b.count} 局面、予測 ${pct(b.predicted)}、実際 ${pct(b.actual)}</title></circle>`).join("");
+      // 主の系列を最後に描いて前面に出す
+      calSeries.slice().sort((a, b) => a.main - b.main).forEach(c => {
+        const pts = c.src.calibration.filter(b => b.count > 0), maxN = Math.max(...c.src.calibration.map(b => b.count), 1), col = css(c.color);
+        g += `<polyline fill="none" stroke="${col}" stroke-width="${c.main ? 2 : 1.5}" stroke-opacity="${c.main ? 1 : .55}" points="${pts.map(b => X(b.predicted) + "," + Y(b.actual)).join(" ")}"/>`;
+        g += pts.map(b => `<circle cx="${X(b.predicted)}" cy="${Y(b.actual)}" r="${c.main ? 3 + 6 * Math.sqrt(b.count / maxN) : 2.5}" fill="${col}" fill-opacity="${c.main ? .35 : .55}" stroke="${col}"><title>${esc(c.label)}　${Math.round(b.low * 100)}〜${Math.round(b.high * 100)}%: ${b.count} 局面、予測 ${pct(b.predicted)}、実際 ${pct(b.actual)}</title></circle>`).join("");
+      });
       svg.innerHTML = g;
     };
     new ResizeObserver(draw).observe(el);

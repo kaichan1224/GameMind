@@ -187,6 +187,23 @@ namespace GameMind.Tests.Explainability
         }
 
         [Fact]
+        public void NearTopPriorIsNotCalledUnderrated()
+        {
+            // 勝ち手 (2) の事前確率は首位の (8) とほぼ同じ。直感でも有力だったので「目立たない手」とは言わない
+            var rules = new TicTacToeRules();
+            var s = TicTacToeState.Parse("XX.OO....");
+            var eval = new TablePriorTicTacToeEvaluator(rules, new Dictionary<int, float> { { 8, 0.40f }, { 2, 0.38f } });
+            var r = new MctsAgent<TicTacToeState, int>(rules, eval, new SearchConfig { Budget = SearchBudget.Simulations(3000) }).Search(s, 0, 3);
+            var e = SearchExplainer.Explain(r);
+            Assert.True(e.PriorsInformative);
+            Assert.Equal(2, e.BestAction);
+            Assert.Equal(2, e.Best.PriorRank);
+            Assert.DoesNotContain(e.IntuitionGaps, g => g.Kind == IntuitionGapKind.Underrated);
+            // 首位の (8) は読むと負けるので「一見有望な手」としては挙がる
+            Assert.Contains(e.IntuitionGaps, g => g.Kind == IntuitionGapKind.Overrated && g.Insight.Action == 8);
+        }
+
+        [Fact]
         public void UniformPriorsProduceNoIntuitionGaps()
         {
             var rules = new TicTacToeRules();

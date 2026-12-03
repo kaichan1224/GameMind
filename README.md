@@ -181,7 +181,7 @@ All numbers are from this repository's tests and experiments; [`docs/progress/`]
 | ResMLP 128×4 inference, single position | about **19 µs** |
 | Artillery (continuous aim), first-shot hit rate: 15° grid → 128 sampled candidates | 9/40 → **39/40** |
 | Lane Siege (real-time card battle): search AI with a 0.5 s reaction delay vs a hand-written policy with none | **20 wins in 20 games** |
-| Tested | 257 .NET tests on 4 SIMD widths in CI · 11 Unity EditMode tests · WebGL build played in a browser |
+| Tested | 261 .NET tests on 4 SIMD widths in CI · 11 Unity EditMode tests · WebGL build played in a browser |
 
 ## Architecture
 

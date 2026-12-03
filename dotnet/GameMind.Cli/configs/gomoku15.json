@@ -3,7 +3,7 @@
   "gamesPerIteration": 64,
   "replayCapacity": 120000,
   "minReplaySamples": 2000,
-  "sampleReuse": 4,
+  "sampleReuse": 16,
   "reanalyseFraction": 0,
   "opponentPolicyWeight": 0.15,
   "selfPlay": {
@@ -24,7 +24,7 @@
     "batchSize": 128,
     "learningRate": 0.002,
     "minLearningRate": 0.0003,
-    "warmupSteps": 200,
+    "warmupSteps": 100,
     "weightDecay": 0.0001,
     "optimizer": "adamw",
     "gradientClip": 1.0,
