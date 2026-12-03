@@ -130,6 +130,17 @@ namespace GameMind.Explainability
             return sb.ToString();
         }
 
+        /// <summary>境目探索の結果を文章にする。</summary>
+        public virtual string Format(CounterfactualThreshold<TAction> threshold)
+        {
+            if (threshold == null) throw new ArgumentNullException(nameof(threshold));
+            return threshold.ToString();
+        }
+
+        /// <summary>境目の値の表記（整数なら整数、そうでなければ小数 2 桁まで）。</summary>
+        public static string Value(float v) =>
+            v == Math.Floor(v) ? v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0.##", CultureInfo.InvariantCulture);
+
         /// <summary>文の区切り（日本語は空文字列、英語は空白）。</summary>
         protected abstract string SentenceSeparator { get; }
 
@@ -137,7 +148,7 @@ namespace GameMind.Explainability
         protected abstract string Summary(CounterfactualReport<TAction> report);
 
         /// <summary>行動名。</summary>
-        protected string Name(TAction action, int player) => ActionNamer.Name(action, player);
+        protected virtual string Name(TAction action, int player) => ActionNamer.Name(action, player);
 
         /// <summary>勝率などの割合を整数の百分率に（「68」）。</summary>
         public static string Percent(float fraction) => Math.Round(fraction * 100.0, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
@@ -164,9 +175,71 @@ namespace GameMind.Explainability
         {
         }
 
+        private const char NameStart = '\u0001', NameEnd = '\u0002';
+
         protected override string SentenceSeparator => string.Empty;
 
-        public override string Format(Explanation<TAction> e)
+        /// <summary>
+        /// 行動名と前後の日本語の間の区切り。<see cref="JapaneseNameSpacing.Auto"/> なら、英字を含む英数字で始まる（終わる）名前と
+        /// かな・漢字の間に半角空白を入れる（「Heavy Blow を選びました」。「マス2を」のような数字だけの境は区切らない）。既定は <see cref="JapaneseNameSpacing.None"/>（「Heavy Blowを選びました」）。
+        /// </summary>
+        public JapaneseNameSpacing NameSpacing { get; set; }
+
+        protected override string Name(TAction action, int player)
+        {
+            string name = base.Name(action, player);
+            return NameSpacing == JapaneseNameSpacing.None ? name : NameStart + name + NameEnd;
+        }
+
+        public override string Format(Explanation<TAction> e) => Finish(FormatCore(e));
+
+        public override string Format(CounterfactualResult<TAction> r) => Finish(FormatCore(r));
+
+        /// <summary>名前の目印を取り除き、必要なら英数字とかな・漢字の境に空白を入れる。</summary>
+        private static string Finish(string text)
+        {
+            if (text.IndexOf(NameStart) < 0) return text;
+            var sb = new StringBuilder(text.Length + 8);
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+                if (c == NameStart)
+                {
+                    char next = i + 1 < text.Length ? text[i + 1] : ' ';
+                    if (sb.Length > 0 && IsKanaOrKanji(sb[sb.Length - 1]) && IsAsciiAlnum(next) && LatinRunAhead(text, i + 1)) sb.Append(' ');
+                }
+                else if (c == NameEnd)
+                {
+                    char next = i + 1 < text.Length ? text[i + 1] : ' ';
+                    if (sb.Length > 0 && IsAsciiAlnum(sb[sb.Length - 1]) && IsKanaOrKanji(next) && LatinRunBehind(sb)) sb.Append(' ');
+                }
+                else sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        // 名前の境から続く ASCII の並び（空白を含む）にラテン文字があるか。「マス2」のように数字だけなら区切らない。
+        private static bool LatinRunAhead(string text, int start)
+        {
+            for (int i = start; i < text.Length && text[i] < 0x80 && text[i] != NameEnd; i++)
+                if (IsLatin(text[i])) return true;
+            return false;
+        }
+
+        private static bool LatinRunBehind(StringBuilder sb)
+        {
+            for (int i = sb.Length - 1; i >= 0 && sb[i] < 0x80; i--)
+                if (IsLatin(sb[i])) return true;
+            return false;
+        }
+
+        private static bool IsLatin(char c) => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+
+        private static bool IsAsciiAlnum(char c) => (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+
+        private static bool IsKanaOrKanji(char c) => (c >= '\u3040' && c <= '\u30FF') || (c >= '\u3400' && c <= '\u9FFF');
+
+        private string FormatCore(Explanation<TAction> e)
         {
             if (e == null) throw new ArgumentNullException(nameof(e));
             var sb = new StringBuilder();
@@ -301,7 +374,24 @@ namespace GameMind.Explainability
             }
         }
 
-        public override string Format(CounterfactualResult<TAction> r)
+        public override string Format(CounterfactualThreshold<TAction> t)
+        {
+            if (t == null) throw new ArgumentNullException(nameof(t));
+            int me = t.Player;
+            string label = string.IsNullOrEmpty(t.Label) ? "値" : t.Label;
+            var sb = new StringBuilder();
+            if (!t.Found)
+            {
+                sb.Append(label).Append("を ").Append(Value(t.From)).Append(" から ").Append(Value(t.To))
+                  .Append(" まで変えても、最善手は").Append(Name(t.FromAction, me)).Append("のままです。");
+                return Finish(sb.ToString());
+            }
+            sb.Append(label).Append("が ").Append(Value(t.LastSameValue)).Append(" までは").Append(Name(t.FromAction, me))
+              .Append("を選び、").Append(Value(t.Threshold)).Append(" で").Append(Name(t.ThresholdAction, me)).Append("に変わります。");
+            return Finish(sb.ToString());
+        }
+
+        private string FormatCore(CounterfactualResult<TAction> r)
         {
             if (r == null) throw new ArgumentNullException(nameof(r));
             var sb = new StringBuilder();
@@ -484,6 +574,17 @@ namespace GameMind.Explainability
             sb.Append(s);
         }
 
+        public override string Format(CounterfactualThreshold<TAction> t)
+        {
+            if (t == null) throw new ArgumentNullException(nameof(t));
+            int me = t.Player;
+            string label = string.IsNullOrEmpty(t.Label) ? "the value" : t.Label;
+            if (!t.Found)
+                return "Changing " + label + " from " + Value(t.From) + " to " + Value(t.To) + " does not change the best move (" + Name(t.FromAction, me) + ").";
+            return "With " + label + " up to " + Value(t.LastSameValue) + " the AI chooses " + Name(t.FromAction, me)
+                + "; at " + Value(t.Threshold) + " it switches to " + Name(t.ThresholdAction, me) + ".";
+        }
+
         public override string Format(CounterfactualResult<TAction> r)
         {
             if (r == null) throw new ArgumentNullException(nameof(r));
@@ -513,5 +614,15 @@ namespace GameMind.Explainability
             sb.Append('.');
             return sb.ToString();
         }
+    }
+
+    /// <summary>日本語の文章での、行動名と前後の文字の区切り方。</summary>
+    public enum JapaneseNameSpacing
+    {
+        /// <summary>区切らない（「Heavy Blowを選びました」）。</summary>
+        None,
+
+        /// <summary>英数字の名前とかな・漢字の境に半角空白を入れる（「Heavy Blow を選びました」「次点の Pebble Shot より」）。</summary>
+        Auto,
     }
 }

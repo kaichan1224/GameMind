@@ -38,6 +38,7 @@ namespace GameMind
         private readonly IStateHasher<TState> hasher;
         private readonly IChanceOutcomes<TState, TAction> chance;
         private readonly ISolverHints<TState, TAction> hints;
+        private readonly IActionSampler<TState, TAction> sampler;
         private readonly EqualityComparer<TAction> eq = EqualityComparer<TAction>.Default;
         private readonly Xoshiro256 rng = new Xoshiro256(0);
         private readonly Stopwatch stopwatch = new Stopwatch();
@@ -142,6 +143,7 @@ namespace GameMind
             hasher = boxed as IStateHasher<TState>;
             chance = boxed as IChanceOutcomes<TState, TAction>;
             hints = boxed as ISolverHints<TState, TAction>;
+            sampler = boxed as IActionSampler<TState, TAction>;
             ctx = new EvaluationContext<TAction>(pc);
             joint = new TAction[pc];
             jointEdges = new int[pc];
@@ -502,6 +504,8 @@ namespace GameMind
             players.Clear();
             rules.GetActivePlayers(s, players);
             int n = players.Count;
+            int sampleCount = sampler != null ? Config.SampledActions : 0;
+            bool allFixed = true; // 全員の手が絞り込み・サンプリングで決まった（選択時に合法手を照合しない）
             for (int k = 0; k < n; k++)
             {
                 var buf = ctx.AddActivePlayer(players[k]);
@@ -511,10 +515,16 @@ namespace GameMind
                     forced = hints.TryGetForcedActions(s, players[k], buf) && buf.Count > 0;
                     if (!forced) buf.Clear();
                 }
+                if (!forced && sampleCount > 0)
+                {
+                    sampler.SampleActions(s, players[k], sampleCount, rng, buf);
+                    forced = buf.Count > 0;
+                }
                 if (!forced) rules.GetLegalActions(s, players[k], buf);
-                else nodeForced[node] = true;
+                allFixed &= forced;
                 ctx.PrepareSlot(k);
             }
+            if (allFixed && n > 0) nodeForced[node] = true;
 
             // 評価器は s を書き換えてよい（葉の状態は以後使わない）
             evaluator.Evaluate(s, ctx, rng);

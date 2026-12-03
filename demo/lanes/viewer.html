@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>レーン攻城戦 リプレイ — GameMind</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e3e1dc;
+    --blue: #2f6fdf; --blue-soft: #dce7fb; --red: #d8453b; --red-soft: #f9dedb;
+    --field: #e9efe3; --field-line: #d3dccb; --river: #cfe0ef; --mana: #8a4fd8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151517; --panel: #1f1f22; --ink: #ececef; --muted: #9a9aa2; --line: #303035;
+      --blue: #5b8ff0; --blue-soft: #22314d; --red: #ec6a5f; --red-soft: #4a2723;
+      --field: #1f2a1f; --field-line: #2c382b; --river: #1d3347; --mana: #a77ef0;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 18px 24px 6px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  .sub { color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: minmax(300px, 420px) minmax(280px, 1fr); gap: 20px; padding: 12px 24px 24px; align-items: start; }
+  @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  canvas { width: 100%; height: auto; display: block; border-radius: 8px; }
+  .controls { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 4px 12px; cursor: pointer; }
+  button.on { background: var(--ink); color: var(--panel); }
+  input[type=range] { flex: 1; accent-color: var(--ink); }
+  .time { font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; color: var(--muted); }
+  .side { display: grid; gap: 14px; }
+  .player { display: grid; gap: 6px; }
+  .pname { display: flex; justify-content: space-between; font-weight: 600; }
+  .pname .crowns { font-variant-numeric: tabular-nums; }
+  .blue { color: var(--blue); } .red { color: var(--red); }
+  .manabar { height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
+  .manabar div { height: 100%; background: var(--mana); }
+  .hand { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .hand div { border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font-size: 12px; display: flex; justify-content: space-between; }
+  .hand div.short { opacity: .45; }
+  .hand b { color: var(--mana); font-variant-numeric: tabular-nums; }
+  h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+  .thought { font-size: 13px; }
+  .thought table { width: 100%; border-collapse: collapse; }
+  .thought td { padding: 3px 4px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .thought td.bar { width: 40%; }
+  .thought .b { height: 6px; border-radius: 3px; background: var(--ink); opacity: .7; }
+  .why { margin: 8px 0 4px; font-size: 13px; line-height: 1.7; }
+  .log { max-height: 220px; overflow: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .log div { padding: 2px 0; border-top: 1px solid var(--line); }
+  .result { font-weight: 650; font-size: 15px; }
+  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 40px; text-align: center; color: var(--muted); margin: 24px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>レーン攻城戦 リプレイ</h1>
+  <div class="sub" id="sub">GameMind のサンプル：2 レーンのリアルタイム・カード対戦（オリジナルのルール）</div>
+</header>
+<div id="empty" class="drop" hidden>
+  リプレイがありません。<code>gamemind lanes --html replay.html</code> で作るか、JSON を選んでください：
+  <input type="file" id="file" accept=".json">
+</div>
+<main id="app" hidden>
+  <section class="card">
+    <canvas id="board" width="420" height="680"></canvas>
+    <div class="controls">
+      <button id="play">▶</button>
+      <button data-speed="1">1×</button><button data-speed="2" class="on">2×</button><button data-speed="4">4×</button>
+      <input type="range" id="seek" min="0" value="0">
+      <span class="time" id="time">0:00</span>
+    </div>
+  </section>
+  <section class="side">
+    <div class="card player" id="p1"></div>
+    <div class="card player" id="p0"></div>
+    <div class="card thought"><h2 id="thoughtTitle">AI の判断と理由（直近の判断・上位 3 手）</h2><div id="thought">—</div></div>
+    <div class="card"><h2>カードを出した記録</h2><div class="log" id="log"></div></div>
+  </section>
+</main>
+<script id="replay" type="application/json">/*REPLAY*/null</script>
+<script>
+const NAMES = ["盾兵", "射手", "石像", "突撃兵", "小鬼", "爆炎", "見張り台", "術師"];
+const GLYPH = ["盾", "射", "石", "突", "鬼", "炎", "台", "術"];
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let R = null;
+
+function start(replay) {
+  R = replay;
+  document.getElementById("app").hidden = false;
+  document.getElementById("empty").hidden = true;
+  const seek = document.getElementById("seek");
+  seek.max = R.frames.length - 1;
+  const res = R.result;
+  const who = res.winner < 0 ? "引き分け" : (res.winner === 0 ? "青（" + R.players[0] + "）の勝ち" : "赤（" + R.players[1] + "）の勝ち");
+  document.getElementById("sub").textContent = `青：${R.players[0]} ／ 赤：${R.players[1]}　結果：${who}（${res.crowns[0]}-${res.crowns[1]}、${(res.ticks / 10).toFixed(1)} 秒）`;
+  render(0);
+}
+
+let frame = 0, playing = false, speed = 2, last = 0, acc = 0;
+function tick(ts) {
+  if (playing) {
+    acc += (ts - last) * speed;
+    // 1 フレーム = 2 ティック = 0.2 秒
+    while (acc >= 200 && frame < R.frames.length - 1) { acc -= 200; frame++; }
+    if (frame >= R.frames.length - 1) { playing = false; document.getElementById("play").textContent = "▶"; }
+    render(frame);
+  }
+  last = ts;
+  requestAnimationFrame(tick);
+}
+
+function y2px(y, H) { return 30 + (1 - y / R.length) * (H - 60); }
+
+function render(i) {
+  frame = i;
+  document.getElementById("seek").value = i;
+  const [t, mana0, mana1, towers, hands, units] = R.frames[i];
+  const sec = t / 10, rest = Math.max(0, 180 - sec);
+  document.getElementById("time").textContent = `${Math.floor(rest / 60)}:${String(Math.floor(rest % 60)).padStart(2, "0")}`;
+  drawBoard(t, towers, units);
+  drawPlayer(0, mana0, towers, hands.slice(0, 4));
+  drawPlayer(1, mana1, towers, hands.slice(4, 8));
+  drawThought(t);
+  drawLog(t);
+}
+
+function drawBoard(t, towers, units) {
+  const cv = document.getElementById("board"), g = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  const laneX = [W * 0.28, W * 0.72];
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = css("--field"); g.fillRect(0, 0, W, H);
+  g.fillStyle = css("--river"); g.fillRect(0, y2px(R.length / 2, H) - 10, W, 20);
+  g.strokeStyle = css("--field-line"); g.lineWidth = 26; g.lineCap = "round";
+  for (const x of laneX) { g.beginPath(); g.moveTo(x, y2px(0.5, H)); g.lineTo(x, y2px(R.length - 0.5, H)); g.stroke(); }
+  // 塔
+  for (let p = 0; p < 2; p++) {
+    const col = p === 0 ? css("--blue") : css("--red"), soft = p === 0 ? css("--blue-soft") : css("--red-soft");
+    for (let k = 0; k < 3; k++) {
+      const hp = towers[p * 3 + k], max = k === 2 ? R.kingTowerHp : R.sideTowerHp;
+      const yy = p === 0 ? (k === 2 ? R.kingTowerY : R.sideTowerY) : R.length - (k === 2 ? R.kingTowerY : R.sideTowerY);
+      const x = k === 2 ? W / 2 : laneX[k], y = y2px(yy, H), s = k === 2 ? 26 : 20;
+      g.globalAlpha = hp > 0 ? 1 : 0.25;
+      g.fillStyle = soft; g.strokeStyle = col; g.lineWidth = 2;
+      g.fillRect(x - s, y - s, 2 * s, 2 * s); g.strokeRect(x - s, y - s, 2 * s, 2 * s);
+      g.fillStyle = col; g.font = "600 12px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(hp > 0 ? Math.round(hp) : "×", x, y);
+      g.globalAlpha = 1;
+      if (hp > 0) bar(g, x - s, y + s + 3, 2 * s, hp / max, col);
+    }
+  }
+  // 爆炎のエフェクト（直近 0.6 秒）
+  for (const e of R.events) {
+    if (e[2] !== 5 || e[0] > t || e[0] < t - 6) continue;
+    const x = laneX[e[3]], y = y2px(e[4], H), r = (R.cards[5].splash / R.length) * (H - 60);
+    g.fillStyle = "rgba(255,140,40," + (0.45 * (1 - (t - e[0]) / 6)) + ")";
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  }
+  // ユニット
+  const seen = {};
+  for (const [o, lane, kind, y, hp] of units) {
+    const key = lane + ":" + Math.round(y * 2);
+    const n = seen[key] = (seen[key] || 0) + 1;
+    const x = laneX[lane] + (n % 2 === 0 ? 1 : -1) * Math.floor(n / 2) * 11, py = y2px(y, H);
+    const col = o === 0 ? css("--blue") : css("--red");
+    const r = kind === 2 ? 12 : kind === 4 ? 6 : 9;
+    g.fillStyle = col;
+    if (R.cards[kind].building) g.fillRect(x - r, py - r, 2 * r, 2 * r);
+    else { g.beginPath(); g.arc(x, py, r, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = "#fff"; g.font = `600 ${r >= 9 ? 11 : 8}px sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(GLYPH[kind], x, py + 0.5);
+    bar(g, x - 10, py - r - 6, 20, hp, col);
+  }
+}
+
+function bar(g, x, y, w, f, col) {
+  g.fillStyle = "rgba(0,0,0,.15)"; g.fillRect(x, y, w, 3);
+  g.fillStyle = col; g.fillRect(x, y, w * Math.max(0, Math.min(1, f)), 3);
+}
+
+function drawPlayer(p, mana, towers, hand) {
+  const crowns = [0, 1, 2].filter(k => towers[(1 - p) * 3 + k] <= 0).length;
+  const c = towers[(1 - p) * 3 + 2] <= 0 ? 3 : crowns;
+  const el = document.getElementById("p" + p);
+  const cls = p === 0 ? "blue" : "red";
+  el.innerHTML = `<div class="pname"><span class="${cls}">${p === 0 ? "青" : "赤"}：${R.players[p]}</span><span class="crowns">王冠 ${c}</span></div>
+    <div class="manabar"><div style="width:${mana * 10}%"></div></div>
+    <div class="sub">マナ ${mana.toFixed(1)} / 10</div>
+    <div class="hand">${hand.map(k => `<div class="${R.cards[k].cost > mana ? "short" : ""}">${NAMES[k]}<b>${R.cards[k].cost}</b></div>`).join("")}</div>`;
+}
+
+function describe(s) {
+  if (s === "wait") return "待つ";
+  const [k, lane, y] = s.split(":");
+  return `${NAMES[+k]} → ${+lane === 0 ? "左" : "右"} y=${y}`;
+}
+
+function drawThought(t) {
+  let th = null;
+  for (const x of R.thoughts) { if (x[0] <= t) th = x; else break; }
+  const el = document.getElementById("thought");
+  if (!th) { el.textContent = R.thoughts.length ? "—" : "（このリプレイには MCTS の判断がありません）"; return; }
+  const total = th[2].reduce((a, c) => a + c[1], 0) || 1;
+  const belief = (th[4] || []).map(b => `${NAMES[b[0]]} ${Math.round(b[1] * 100)}%`).join("、");
+  el.innerHTML = `<div class="sub">${(th[0] / 10).toFixed(1)} 秒・${th[1] === 0 ? "青" : "赤"}</div><table>${th[2].map(c =>
+    `<tr><td>${describe(c[0])}</td><td class="bar"><div class="b" style="width:${100 * c[1] / total}%"></div></td><td>${c[1]} 回</td><td>勝率 ${(c[2] * 100).toFixed(0)}%</td></tr>`).join("")}</table>
+    <p class="why"></p><div class="sub">相手の手札の推定：${belief || "—"}</div>`;
+  el.querySelector(".why").textContent = th[3] || "";
+}
+
+function drawLog(t) {
+  const rows = [];
+  for (let i = R.events.length - 1; i >= 0 && rows.length < 30; i--) {
+    const e = R.events[i];
+    if (e[0] > t) continue;
+    rows.push(`<div><span class="${e[1] === 0 ? "blue" : "red"}">${e[1] === 0 ? "青" : "赤"}</span> ${(e[0] / 10).toFixed(1)}s ${NAMES[e[2]]}（${R.cards[e[2]].cost}）→ ${e[3] === 0 ? "左" : "右"} y=${e[4]}</div>`);
+  }
+  document.getElementById("log").innerHTML = rows.join("") || "—";
+}
+
+document.getElementById("play").onclick = () => {
+  if (frame >= R.frames.length - 1) frame = 0;
+  playing = !playing;
+  document.getElementById("play").textContent = playing ? "❚❚" : "▶";
+};
+for (const b of document.querySelectorAll("[data-speed]")) b.onclick = () => {
+  speed = +b.dataset.speed;
+  document.querySelectorAll("[data-speed]").forEach(x => x.classList.toggle("on", x === b));
+};
+document.getElementById("seek").oninput = e => { render(+e.target.value); };
+document.getElementById("file").onchange = async e => { start(JSON.parse(await e.target.files[0].text())); };
+
+const embedded = JSON.parse(document.getElementById("replay").textContent);
+if (embedded) start(embedded); else document.getElementById("empty").hidden = false;
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

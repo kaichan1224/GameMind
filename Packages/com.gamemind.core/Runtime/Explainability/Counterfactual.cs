@@ -165,6 +165,81 @@ namespace GameMind.Explainability
             return BuildReport(player, original, results, MinDecisiveAdvantage);
         }
 
+        /// <summary>
+        /// 境目探索：数値の項目（HP・距離・所持金など）を from から to へ動かしたとき、最善手が変わる境目の値を二分探索で見つける。
+        /// バランス調整の「この値がいくつ以下なら AI は回復を選ぶか」のような問いに答える。
+        /// <para>
+        /// set(局面の複製, 値) で項目を書き換える。from での最善手と to での最善手が同じなら見つからない（<see cref="CounterfactualThreshold{TAction}.Found"/> が false）。
+        /// 判断が from から to の間で 1 度だけ切り替わる（単調）ことを仮定する。何度も切り替わる場合は、見つかった境目の 1 つを返す。
+        /// 探索の回数は iterations + 2 回。整数の項目なら integer を true にすると、値を整数に丸めて隣り合う整数で止める。
+        /// </para>
+        /// </summary>
+        public CounterfactualThreshold<TAction> FindThreshold(TState state, int player, Action<TState, float> set, float from, float to,
+            int iterations = 8, ulong seed = 0, string label = null, bool integer = false)
+        {
+            if (set == null) throw new ArgumentNullException(nameof(set));
+            if (iterations < 0) throw new ArgumentOutOfRangeException(nameof(iterations));
+            if (integer)
+            {
+                from = (float)Math.Round(from);
+                to = (float)Math.Round(to);
+            }
+            var cmp = EqualityComparer<TAction>.Default;
+            SearchResult<TAction> At(float v)
+            {
+                var copy = rules.Clone(state);
+                set(copy, v);
+                return search(copy, player, seed);
+            }
+
+            var atFrom = At(from);
+            var atTo = At(to);
+            int searches = 2;
+            var result = new CounterfactualThreshold<TAction>
+            {
+                Label = label ?? string.Empty,
+                Player = player,
+                From = from,
+                To = to,
+                AtFrom = atFrom,
+            };
+            if (!atFrom.HasAction || !atTo.HasAction || cmp.Equals(atFrom.BestAction, atTo.BestAction))
+            {
+                result.Found = false;
+                result.Threshold = to;
+                result.LastSameValue = to;
+                result.AtThreshold = atTo;
+                result.Searches = searches;
+                return result;
+            }
+
+            float lo = from, hi = to; // lo では from と同じ手、hi では違う手
+            var hiResult = atTo;
+            for (int i = 0; i < iterations; i++)
+            {
+                float mid = (lo + hi) * 0.5f;
+                if (integer)
+                {
+                    mid = (float)Math.Round(mid);
+                    if (mid == lo || mid == hi) break;
+                }
+                var r = At(mid);
+                searches++;
+                if (r.HasAction && cmp.Equals(r.BestAction, atFrom.BestAction)) lo = mid;
+                else
+                {
+                    hi = mid;
+                    hiResult = r;
+                }
+            }
+            result.Found = true;
+            result.Threshold = hi;
+            result.LastSameValue = lo;
+            result.AtThreshold = hiResult;
+            result.Searches = searches;
+            return result;
+        }
+
         internal static CounterfactualReport<TAction> BuildReport(int player, SearchResult<TAction> original, List<CounterfactualResult<TAction>> results, float minAdvantage)
         {
             var decisive = new List<CounterfactualResult<TAction>>();
@@ -232,6 +307,50 @@ namespace GameMind.Explainability
                 ModifiedAdvantageOverOriginalAction = float.IsNaN(origInModified) || float.IsNaN(modifiedBest) ? float.NaN : modifiedBest - origInModified,
             };
         }
+    }
+
+    /// <summary>境目探索（<see cref="Counterfactual{TState,TAction}.FindThreshold"/>）の結果。</summary>
+    public sealed class CounterfactualThreshold<TAction>
+    {
+        /// <summary>項目の名前（例："AI の HP"）。</summary>
+        public string Label { get; internal set; }
+
+        /// <summary>視点のプレイヤー。</summary>
+        public int Player { get; internal set; }
+
+        /// <summary>探索した範囲の始め（ふつうは今の値）。</summary>
+        public float From { get; internal set; }
+
+        /// <summary>探索した範囲の終わり。</summary>
+        public float To { get; internal set; }
+
+        /// <summary>範囲の中で最善手が変わったか。</summary>
+        public bool Found { get; internal set; }
+
+        /// <summary>最善手が変わる値（From 側から見て最初に変わる値の推定。見つからなければ To）。</summary>
+        public float Threshold { get; internal set; }
+
+        /// <summary>From と同じ手のままだった、境目に最も近い値。</summary>
+        public float LastSameValue { get; internal set; }
+
+        /// <summary>From での探索結果。</summary>
+        public SearchResult<TAction> AtFrom { get; internal set; }
+
+        /// <summary>境目（<see cref="Threshold"/>）での探索結果。</summary>
+        public SearchResult<TAction> AtThreshold { get; internal set; }
+
+        /// <summary>From での最善手。</summary>
+        public TAction FromAction => AtFrom.BestAction;
+
+        /// <summary>境目での最善手。</summary>
+        public TAction ThresholdAction => AtThreshold.BestAction;
+
+        /// <summary>探索の回数。</summary>
+        public int Searches { get; internal set; }
+
+        public override string ToString() => Found
+            ? $"{Label}: {FromAction} at {From} -> {ThresholdAction} at {Threshold} (same until {LastSameValue}, {Searches} searches)"
+            : $"{Label}: {FromAction} unchanged in [{From}, {To}] ({Searches} searches)";
     }
 
     /// <summary>反実仮想の作成補助。</summary>

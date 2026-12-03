@@ -58,6 +58,8 @@ It is built for turn-based and other non-real-time games: board games, card game
 | 🎲 **Uncertainty** | Chance nodes or open-loop sampling · hidden information via determinization (ISMCTS) and belief models · simultaneous moves with Regret Matching · MCCFR with Discounted CFR for poker-like games |
 | 🧠 **Neural networks** | Pure C# tensors with autodiff and SIMD matrix multiply · ResNet, ResMLP and Transformer · WDL and auxiliary heads · AdamW, Muon and EMA optimizers · no ONNX or Sentis needed |
 | 🔁 **Learning** | AlphaZero-style self-play (Playout Cap Randomization, Forced Playouts, Reanalyse, symmetry augmentation) · league training with SPRT gating and Elo · offline learning from recorded play · distillation to small models |
+| 🏃 **Continuous games** | Sampled continuous actions (`IActionSampler`, combined with progressive widening) · `RealtimeController`, a per-frame thinker with a decision period, action hold and a tunable reaction delay · a two-lane real-time card battle sample with explained replays |
+| 🤖 **Claude integration** | Commentary grounded only in search facts (`LlmNarrator`) · candidate moves and prior advice (`LlmActionAdvisor`) · slow-layer strategy parameters (`LlmStrategist`) · record/replay of responses for reproducibility (`CachingLlmClient`) · `GameMind.Claude` built on the official SDK |
 | 💬 **Explanations** | Natural-language explanations in English and Japanese · opponent prediction · counterfactuals ("what if my HP were half?") · Integrated Gradients, Shapley values, Attention Rollout |
 | 🎮 **Unity** | `GameMindRunner` (thinks on a worker thread, or a few ms per frame on WebGL) · `.gmm` importer that verifies inference on import · difficulty presets · play-log recorder |
 | ✅ **Safety nets** | `RulesValidator` catches shallow clones, nondeterminism and endless games · model fingerprints catch a game/model mismatch on load · bundled validation samples check inference on every platform |
@@ -144,7 +146,7 @@ gamemind verify  Assets/AI/model.gmm --rules MyGame.Training.dll
 gamemind explain --rules MyGame.Training.dll --model runs/v1/model.gmm --moves 4,0
 ```
 
-`--rules` takes the DLL with your `GameDefinition` (rules, encoder and action space), or a built-in sample: `tictactoe`, `gomoku` or `battle`.
+`--rules` takes the DLL with your `GameDefinition` (rules, encoder and action space), or a built-in sample: `tictactoe`, `gomoku`, `battle` or `lanes`.
 
 ## Samples
 
@@ -172,7 +174,9 @@ All numbers are from this repository's tests and experiments; [`docs/progress/`]
 | MCCFR on Leduc Hold'em, exploitability | 2.374 → **0.058** |
 | Tree-parallel search speed-up at 4 threads / root-parallel | 3.4–3.6× / 4.4× |
 | ResMLP 128×4 inference, single position | about **19 µs** |
-| Tested | 216 .NET tests on 4 SIMD widths in CI · 11 Unity EditMode tests · WebGL build played in a browser |
+| Artillery (continuous aim), first-shot hit rate: 15° grid → 128 sampled candidates | 9/40 → **39/40** |
+| Lane Siege (real-time card battle): search AI with a 0.5 s reaction delay vs a hand-written policy with none | **20 wins in 20 games** |
+| Tested | 254 .NET tests on 4 SIMD widths in CI · 11 Unity EditMode tests · WebGL build played in a browser |
 
 ## Architecture
 
@@ -203,6 +207,7 @@ Only the `Unity` layer references UnityEngine. Everything else is a netstandard2
 | [Guide](docs/guide/README.md) (Japanese) | Adding GameMind to an existing game, step by step |
 | [API reference](docs/api/README.md) | Every public type, generated from the XML docs |
 | [Design document](docs/design/GameMind-design.html) | Goals, architecture, algorithms and the research behind them |
+| [Continuous games and Claude](docs/design/continuous-and-llm.md) (Japanese) | M8 design: action sampling, decision periods, the roles given to the LLM |
 | [Progress log](docs/progress.md) | What was built in each milestone, with decisions and measurements |
 | [Release procedure](docs/release/README.md) | Versioning, NuGet, OpenUPM |
 
