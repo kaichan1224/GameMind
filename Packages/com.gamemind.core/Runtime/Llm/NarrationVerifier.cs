@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using System.Globalization;
 using System.Text;
 using GameMind.Neural;
@@ -62,8 +63,68 @@ namespace GameMind.Llm
                 if (!string.IsNullOrEmpty(name) && StripSpaces(normalized).IndexOf(StripSpaces(Normalize(name)), StringComparison.OrdinalIgnoreCase) < 0)
                     problems.Add("選んだ手「" + name + "」が書かれていない");
             }
+            if (CheckAssessment) CheckAssessmentWords(normalized, facts, problems);
+            if (CheckSwappedAction) CheckSwapped(normalized, facts, problems);
             return new NarrationCheck(problems);
         }
+
+        /// <summary>形勢の語（「形勢は有利」「we are losing」など）が事実の assessment と逆なら不合格にするか（既定 true）。</summary>
+        public bool CheckAssessment { get; set; } = true;
+
+        /// <summary>次点の手を「選んだ」と書いていたら（手の取り違え）不合格にするか（既定 true）。</summary>
+        public bool CheckSwappedAction { get; set; } = true;
+
+        private static readonly Regex AssessmentJa = new Regex("形勢[はがも]?(?:やや|かなり|大きく)?(有利|優勢|不利|劣勢)", RegexOptions.CultureInvariant);
+        private static readonly Regex AssessmentEn = new Regex(
+            "\\b(?:position is|we are|we're|ai is|it is|it's)\\s+(?:slightly\\s+|clearly\\s+)?(winning|ahead|favorable|losing|behind|unfavorable)\\b",
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+        private static void CheckAssessmentWords(string text, JsonValue facts, List<string> problems)
+        {
+            string a = facts.GetString("assessment", null);
+            int sign = a == "Winning" || a == "Advantage" ? 1 : a == "Losing" || a == "Disadvantage" ? -1 : 0;
+            if (sign == 0) return;
+            foreach (Match m in AssessmentJa.Matches(text))
+            {
+                string w = m.Groups[1].Value;
+                int said = w == "有利" || w == "優勢" ? 1 : -1;
+                if (said != sign) { problems.Add("形勢の語「" + m.Value + "」が事実（" + a + "）と逆"); return; }
+            }
+            foreach (Match m in AssessmentEn.Matches(text))
+            {
+                string w = m.Groups[1].Value.ToLowerInvariant();
+                int said = w == "winning" || w == "ahead" || w == "favorable" ? 1 : -1;
+                if (said != sign) { problems.Add("形勢の語「" + m.Value + "」が事実（" + a + "）と逆"); return; }
+            }
+        }
+
+        private static void CheckSwapped(string text, JsonValue facts, List<string> problems)
+        {
+            var ru = facts.Get("runner_up");
+            var chosen = facts.Get("chosen");
+            string name = ru != null ? ru.GetString("action", null) : null;
+            string chosenName = chosen != null ? chosen.GetString("action", null) : null;
+            if (string.IsNullOrEmpty(name) || name == chosenName) return;
+            string t = StripSpaces(text);
+            string n = StripSpaces(Normalize(name));
+            // 選んだ手の名前が次点の名前を含む場合（「右」と「右上」）は、取り違えと区別できないので調べない
+            if (!string.IsNullOrEmpty(chosenName) && StripSpaces(Normalize(chosenName)).IndexOf(n, StringComparison.OrdinalIgnoreCase) >= 0) return;
+            foreach (var verb in new[] { "を選びました", "を選んだ", "を選択しました", "に決めました" })
+            {
+                int i = t.IndexOf(n + verb, StringComparison.OrdinalIgnoreCase);
+                // 直前が別の名前の一部（「左上」の「上」）なら別の手
+                if (i == 0 || (i > 0 && !char.IsLetterOrDigit(t[i - 1]) && !IsCjk(t[i - 1])))
+                {
+                    problems.Add("次点の手「" + name + "」を選んだと書いている");
+                    return;
+                }
+            }
+            int e = t.IndexOf("chose" + n, StringComparison.OrdinalIgnoreCase);
+            if (e < 0) e = t.IndexOf("picked" + n, StringComparison.OrdinalIgnoreCase);
+            if (e >= 0) problems.Add("次点の手「" + name + "」を選んだと書いている");
+        }
+
+        private static bool IsCjk(char c) => c >= 0x3040 && c <= 0x9FFF;
 
         private bool IsAllowed(double x, List<double> allowed)
         {

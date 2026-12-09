@@ -361,7 +361,8 @@ namespace GameMind.Cli
   --json                      構造化データ（JSON）で出力する
   --audit                     場面集のすべての局面で説明の質を確かめる（定型文の照合・別シードでの安定・期待する手・反実仮想の再現）
   --attribution ig|shapley    学習済みモデル（--model <model.gmm>）の価値の出力への入力の寄与を、マス・トークンごとに出す（健全性チェックつき）
-  --baseline zero|uniform     寄与の基準点（既定 zero。uniform は各マス・トークンのチャンネルを等確率にする）";
+  --baseline zero|uniform     寄与の基準点（既定 zero。uniform は各マス・トークンのチャンネルを等確率にする）
+  --versus <i>                「なぜ行動 i（行動空間の位置）ではないのか」：i を指したあとを読み直して、選んだ手と比べる";
 
         public int Run(CliArgs args)
         {
@@ -396,6 +397,7 @@ namespace GameMind.Cli
                 bool audit = args.GetBool("audit", false);
                 string attribution = args.Get("attribution");
                 string baselineKind = args.Get("baseline", "zero");
+                int versus = args.GetInt("versus", -1);
                 if (attribution != null && !(spec.StartsWith("policy:") ? spec.Substring(7) : spec).EndsWith(".gmm", StringComparison.OrdinalIgnoreCase))
                     throw new CliException("--attribution needs --model <model.gmm>");
 
@@ -471,6 +473,22 @@ namespace GameMind.Cli
                 {
                     Console.WriteLine();
                     Console.WriteLine(formatter.Format(report));
+                }
+
+                if (versus >= 0)
+                {
+                    TAction foil;
+                    try
+                    {
+                        foil = game.ActionFromIndex(snapshot, player, versus, new ActionBuffer<TAction>());
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        throw new CliException(e.Message);
+                    }
+                    var why = new Counterfactual<TState, TAction>(game.Rules, (s, p, sd) => new MctsAgent<TState, TAction>(game.Rules, evaluator, config).Search(s, p, sd));
+                    Console.WriteLine();
+                    Console.WriteLine(formatter.Format(why.WhyNot(snapshot, player, foil, seed)));
                 }
 
                 if (attribution != null)

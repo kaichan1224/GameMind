@@ -218,6 +218,9 @@ namespace GameMind.Explainability
         /// <summary>選ばれた手が運に大きく左右されるか（<see cref="ActionInsight{TAction}.OutcomeSpread"/> が <see cref="ExplainerOptions.RiskySpread"/> 以上）。</summary>
         public bool BestIsRisky { get; internal set; }
 
+        /// <summary>選んだ手の読みが浅く（訪問回数が <see cref="ExplainerOptions.ShallowVisits"/> 未満）、勝率は参考値か。</summary>
+        public bool IsShallow { get; internal set; }
+
         /// <summary>選ばれた手以外の主な候補（訪問回数の多い順、最大 <see cref="ExplainerOptions.MaxAlternatives"/> 件）。</summary>
         public IReadOnlyList<ActionInsight<TAction>> Alternatives { get; internal set; }
 
@@ -326,5 +329,8 @@ namespace GameMind.Explainability
 
         /// <summary>結果による勝率の幅に含める結果の確率の下限（既定 0.05。めったに起きない結果で幅を広げないため）。</summary>
         public float RiskMinProbability { get; set; } = 0.05f;
+
+        /// <summary>選んだ手の訪問回数がこれ未満なら「読みが浅いので参考値」と添える（既定 20。0 なら添えない）。証明済みの局面では添えない。</summary>
+        public int ShallowVisits { get; set; } = 20;
     }
 }

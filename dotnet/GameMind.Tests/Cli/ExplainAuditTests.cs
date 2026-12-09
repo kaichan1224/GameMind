@@ -64,6 +64,7 @@ namespace GameMind.Tests.Cli
                 Assert.Contains("寄与（ig、基準点 zero）", output);
                 Assert.Contains("特徴", output);
                 Assert.Contains("健全性チェック（モデルのランダム化）", output);
+                Assert.Contains("削除テスト", output);
 
                 var (code2, output2) = Run("explain", "--rules", "tictactoe", "--moves", "0,3,1,4", "--model", path, "--sims", "200", "--attribution", "shapley", "--lang", "en", "--counterfactual", "false");
                 Assert.True(code2 == 0, output2);
@@ -84,11 +85,27 @@ namespace GameMind.Tests.Cli
         }
 
         [Fact]
+        public void VersusExplainsWhyNotTheOtherMove()
+        {
+            var (code, output) = Run("explain", "--rules", "tictactoe", "--moves", "0,3,1,4", "--sims", "2000", "--versus", "6", "--counterfactual", "false");
+            Assert.True(code == 0, output);
+            Assert.Contains("6にはプレイヤー1の5が有力な応手", output);
+            var (code2, output2) = Run("explain", "--rules", "tictactoe", "--moves", "0,3,1,4", "--sims", "100", "--versus", "0");
+            Assert.NotEqual(0, code2); // 埋まっているマス
+        }
+
+        [Fact]
         public void AuditNeedsScenarios()
         {
-            var (code, output) = Run("explain", "--rules", "tictactoe", "--audit", "--sims", "100");
+            var (code, output) = Run("explain", "--rules", "gomoku", "--audit", "--sims", "100");
             Assert.NotEqual(0, code);
             Assert.Contains("no scenarios", output);
+
+            // 三目並べには場面集（勝ち・止める）がある
+            var (code2, output2) = Run("explain", "--rules", "tictactoe", "--audit", "--sims", "2000");
+            Assert.True(code2 == 0, output2);
+            Assert.Contains("win", output2);
+            Assert.Contains("block", output2);
         }
     }
 }

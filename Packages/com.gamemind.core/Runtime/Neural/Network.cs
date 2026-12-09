@@ -267,6 +267,12 @@ namespace GameMind.Neural
 
         /// <summary>補助ヘッドの出力（Categorical・Binary はロジット、Regression は値）。</summary>
         public Tensor[] Aux { get; }
+
+        /// <summary>
+        /// ヘッドに入る直前の胴体の特徴 [N, Width]（ResNet は大域プーリング後）。概念プローブなど、ネットの内部を調べるために使う。
+        /// テープの上のテンソルなので、テープを Reset するまでに読むこと。
+        /// </summary>
+        public Tensor Features { get; internal set; }
     }
 
     /// <summary>
@@ -441,10 +447,26 @@ namespace GameMind.Neural
                 }
             }
 
+            output.Features = features;
             output.Policy = policyHead.Forward(tape, policyInput);
             var v = valueOut.Forward(tape, tape.Gelu(valueHidden.Forward(tape, features)));
             output.Value = Config.ValueHead == ValueHeadKind.SeatRelative ? tape.Tanh(v) : v;
             for (int i = 0; i < auxHeads.Length; i++) output.Aux[i] = auxHeads[i].Forward(tape, features);
+        }
+
+        /// <summary>胴体の特徴の次元（<see cref="NetworkOutput.Features"/> の列数）。</summary>
+        public int FeatureSize => Config.Width;
+
+        /// <summary>
+        /// 胴体の特徴 features [N, Width] から価値ヘッドだけを計算する（WDL ならロジット [N, 3]、席相対なら tanh 後の値）。
+        /// 特徴を少し動かしたときの価値の変化（概念の向きの感度）を調べるために使う。
+        /// </summary>
+        public Tensor ValueFromFeatures(Tape tape, Tensor features)
+        {
+            if (tape == null) throw new ArgumentNullException(nameof(tape));
+            if (features == null) throw new ArgumentNullException(nameof(features));
+            var v = valueOut.Forward(tape, tape.Gelu(valueHidden.Forward(tape, features)));
+            return Config.ValueHead == ValueHeadKind.SeatRelative ? tape.Tanh(v) : v;
         }
 
         /// <summary>他のネットワーク（同じ構成）からパラメータの値をコピーする。</summary>

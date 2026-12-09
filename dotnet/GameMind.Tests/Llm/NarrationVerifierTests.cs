@@ -43,6 +43,28 @@ namespace GameMind.Tests.Llm
             Assert.True(v.Verify("残り 7 ターン、炎魔法です。", Facts(), "残り 7 ターン").IsValid);
         }
 
+        [Fact]
+        public void RejectsReversedAssessmentAndSwappedMoves()
+        {
+            var facts = JsonValue.Parse("{\"assessment\":\"Advantage\",\"win_rate_percent\":68,\"chosen\":{\"action\":\"右上\",\"win_rate_percent\":68},"
+                + "\"runner_up\":{\"action\":\"中央\",\"win_rate_percent\":60}}");
+            var v = new NarrationVerifier();
+            Assert.True(v.Verify("右上を選びました。形勢は有利です。", facts).IsValid);
+            var reversed = v.Verify("右上を選びました。形勢はやや不利です。", facts);
+            Assert.False(reversed.IsValid);
+            Assert.Contains("形勢はやや不利", reversed.Summary);
+            Assert.False(v.Verify("I played 右上, but the position is losing.", facts).IsValid);
+            Assert.True(v.Verify("右上. The position is favorable.", facts).IsValid);
+            // 相手の不利・ほかの語は形勢の語とみなさない
+            Assert.True(v.Verify("右上を選びました。相手には不利な展開です。", facts).IsValid);
+
+            var swapped = v.Verify("中央を選びました。右上より強い手です。", facts);
+            Assert.False(swapped.IsValid);
+            Assert.Contains("次点の手「中央」", swapped.Summary);
+            Assert.True(v.Verify("中央ではなく右上を選びました。", facts).IsValid);
+            Assert.True(new NarrationVerifier { CheckSwappedAction = false, CheckAssessment = false }.Verify("中央を選びました。右上で、形勢は不利。", facts).IsValid);
+        }
+
         private static Explanation<int> TicTacToe()
         {
             var rules = new TicTacToeRules();

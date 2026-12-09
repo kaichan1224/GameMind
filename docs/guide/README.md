@@ -227,6 +227,14 @@ namespace MyGame
   - **基準点の選び方**：寄与は「基準点からの差」の説明なので、基準点で結論が変わります。one-hot の盤面（マスごとに「空・黒・白」）に全部 0 を使うと「どのカテゴリでもない」ありえない局面が基準になるので、`Baselines.OneHotUniform`（各カテゴリを等確率）か `Baselines.OneHotCategory`（全マス空など）を使ってください。全部 0 の基準点では空きマスの寄与がすべて 0 になり、寄与の順位は「どの入力が 1 か」でほぼ決まってしまいます（下の健全性チェックで不合格になります）。`AttributionChecks.BaselineAgreement` で複数の基準点の結論が一致するか確かめられます。
   - **健全性チェック**：`AttributionChecks.ModelRandomization` はネットの重みを出力側から順にランダムにして寄与が変わるかを確かめます（変わらなければ、その寄与はモデルではなく入力の形を映しています）。`AttributionChecks.Deletion` は寄与の大きい順に特徴を消すと出力がランダムな順より早く下がるかを確かめます。
   - **Attention Rollout は寄与ではありません**。注意の流れの可視化で、出力への寄与とは一致しないことがあります。プレイヤーに見せる「効いた要素」には IG か Shapley を使い、Rollout を使うなら `AttributionChecks.RolloutAgreement` で IG との一致を確かめてください。
+- **ゲームの概念による説明**（学習済みモデルがあるとき）：概念を関数で定義し（`Concept.From<BattleState>("相手が瀕死", (s, p) => ...)`）、`ConceptProbes.Train(network, encoder, samples, concepts)` でネットの胴体の特徴からその概念を当てるプローブを学習します。正解率は対照（重みをランダムにしたネット）と比べて読みます。対照でも当たる概念は入力そのもので、ネットが学習した概念ではありません（`ConceptProbe.IsLearned`）。`ConceptProbes.Explain` はその局面でネットが成り立つと見ている概念と、価値を上げる向きか下げる向きかを返し、フォーマッタが「ネットの見立て：…」と書きます。相関であって、ネットがその概念で判断している証拠ではありません。
+
+  ```csharp
+  var probes = ConceptProbes.Train(net, game.Encoder, samples, concepts);   // samples：自己対戦などの局面
+  var seen = ConceptProbes.Explain(net, game.Encoder, state, player, probes);
+  Console.WriteLine(formatter.Format(seen)); // ネットの見立て：次の 1 手で勝てる（確信 82%、有利に働く）…
+  ```
+- **質問に答える**：`LlmQuestionAnswerer<TState, TAction>` はプレイヤーの質問（「なぜ左下じゃないの？」「運次第？」）の種類を LLM で読み、必要なら `Counterfactual.WhyNot` で読み直してから、事実だけを使って答えさせます（照合に通らなければ定型文）。`Concepts` に概念の見立てを渡すと「AI はどう見てる？」にも答えます。CLI では `gamemind explain --versus <行動の番号>` が「なぜその手ではないのか」を出します。
 
 ## 6. Unity の外で学習する（任意）
 

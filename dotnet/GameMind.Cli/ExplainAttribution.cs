@@ -66,6 +66,15 @@ namespace GameMind.Cli
                     : $"Sanity check (model randomization): FAILED (rank correlation {corr}). The ranking barely depends on the model; try --baseline uniform.")
                 : (check.Passed ? $"健全性チェック（モデルのランダム化）：合格（順位相関 {corr}）。"
                     : $"健全性チェック（モデルのランダム化）：不合格（順位相関 {corr}）。寄与の順位がモデルにほとんど依存していません。--baseline uniform を試してください。"));
+
+            // 削除テスト：寄与の大きい順に基準点へ置き換えると、ランダムな順より早く価値が下がるか
+            var del = AttributionChecks.Deletion(f, x, baseline, r.Attributions, groups, new Xoshiro256(seed ^ 0xDE1E7E), 16);
+            string area = del.Area.ToString("F3", CultureInfo.InvariantCulture), rand = del.RandomArea.ToString("F3", CultureInfo.InvariantCulture);
+            Console.WriteLine(english
+                ? (del.BeatsRandom ? $"Deletion test: passed (area {area} vs random order {rand}; smaller means the top inputs matter more)."
+                    : $"Deletion test: not better than a random order (area {area} vs {rand}).")
+                : (del.BeatsRandom ? $"削除テスト：合格（曲線の面積 {area}、ランダムな順 {rand}。小さいほど上位の入力が効いている）。"
+                    : $"削除テスト：ランダムな順より良くない（曲線の面積 {area}、ランダムな順 {rand}）。"));
         }
 
         private static FeatureGroups GroupsFor(EncoderShape shape, int tokens, bool english)

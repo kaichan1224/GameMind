@@ -105,6 +105,7 @@ namespace GameMind.Explainability
                 e.BestAction = stats[bestIndex].Action;
                 e.Best = all[bestIndex];
                 e.BestIsRisky = !float.IsNaN(e.Best.OutcomeSpread) && e.Best.OutcomeSpread >= options.RiskySpread;
+                e.IsShallow = e.Best.Visits < options.ShallowVisits && e.Best.Proof == ProofStatus.Unknown;
                 var order = new int[n];
                 for (int i = 0; i < n; i++) order[i] = i;
                 Array.Sort(order, (a, b) =>

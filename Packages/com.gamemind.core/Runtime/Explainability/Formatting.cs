@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
@@ -160,6 +161,24 @@ namespace GameMind.Explainability
             return report.ToString();
         }
 
+        /// <summary>
+        /// 概念による説明（<see cref="ConceptProbes.Explain{TState}"/> の結果）を文章にする。ネットが成り立つと見ている概念（確率 0.5 以上）を、
+        /// 価値への感度の大きい順に最大 max 件。
+        /// </summary>
+        public virtual string Format(IReadOnlyList<ConceptInsight> concepts, int max = 3)
+        {
+            if (concepts == null) throw new ArgumentNullException(nameof(concepts));
+            var sb = new StringBuilder();
+            foreach (var c in concepts)
+            {
+                if (c.Probability < 0.5f) continue;
+                if (max-- <= 0) break;
+                if (sb.Length > 0) sb.Append("; ");
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
         /// <summary>境目の値の表記（整数なら整数、そうでなければ小数 2 桁まで）。</summary>
         public static string Value(float v) =>
             v == Math.Floor(v) ? v.ToString("0", CultureInfo.InvariantCulture) : v.ToString("0.##", CultureInfo.InvariantCulture);
@@ -217,6 +236,19 @@ namespace GameMind.Explainability
         public override string Format(Explanation<TAction> e) => Finish(FormatCore(e));
 
         public override string Format(CounterfactualResult<TAction> r) => Finish(FormatCore(r));
+
+        public override string Format(IReadOnlyList<ConceptInsight> concepts, int max = 3)
+        {
+            if (concepts == null) throw new ArgumentNullException(nameof(concepts));
+            var parts = new List<string>();
+            foreach (var c in concepts)
+            {
+                if (c.Probability < 0.5f) continue;
+                if (parts.Count >= max) break;
+                parts.Add(c.Name + "（確信 " + Percent(c.Probability) + "%、" + (c.Sensitivity >= 0f ? "有利" : "不利") + "に働く）");
+            }
+            return parts.Count == 0 ? "ネットがはっきり見立てている概念はありません。" : "ネットの見立て：" + string.Join("、", parts) + "。";
+        }
 
         public override string Format<TState>(WorldSamplingReport<TState, TAction> r)
         {
@@ -408,6 +440,8 @@ namespace GameMind.Explainability
                 AppendOutcomesJa(sb, e.Best, me);
                 sb.Append("。");
             }
+
+            if (e.HasAction && e.IsShallow) sb.Append("ただし読みが浅い（" + e.Best.Visits + " 回）ので、勝率は参考値です。");
 
             AppendAssessment(sb, e);
 
@@ -630,6 +664,8 @@ namespace GameMind.Explainability
                 Sentence(sb, "This move depends heavily on luck. Estimated win rate by outcome: " + parts + ".");
             }
 
+            if (e.HasAction && e.IsShallow) Sentence(sb, "The search was shallow (" + e.Best.Visits + " visits), so treat the win rate as a rough estimate.");
+
             if (e.IsProven)
             {
                 if (e.ProvenOutcome == ProofStatus.Win) { if (e.Best.Proof != ProofStatus.Win) Sentence(sb, "The position is a proven win."); }
@@ -711,6 +747,19 @@ namespace GameMind.Explainability
         {
             if (PlayerNamer != null) return PlayerNamer.Name(player);
             return e.OpponentPredictions.Count == 1 ? "The opponent" : "Player " + (player + 1);
+        }
+
+        public override string Format(IReadOnlyList<ConceptInsight> concepts, int max = 3)
+        {
+            if (concepts == null) throw new ArgumentNullException(nameof(concepts));
+            var parts = new List<string>();
+            foreach (var c in concepts)
+            {
+                if (c.Probability < 0.5f) continue;
+                if (parts.Count >= max) break;
+                parts.Add(c.Name + " (" + Percent(c.Probability) + "% confident, " + (c.Sensitivity >= 0f ? "favorable" : "unfavorable") + ")");
+            }
+            return parts.Count == 0 ? "The network sees no clear concept here." : "The network sees: " + string.Join(", ", parts) + ".";
         }
 
         public override string Format<TState>(WorldSamplingReport<TState, TAction> r)

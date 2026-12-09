@@ -29,8 +29,8 @@ namespace GameMind.Llm
         {
             this.client = client ?? throw new ArgumentNullException(nameof(client));
             GameDescription = gameDescription ?? "";
-            this.actionNamer = actionNamer ?? ActionNamer.Default<TAction>();
-            this.playerNamer = playerNamer ?? PlayerNamer.From();
+            this.actionNamer = actionNamer ?? GameMind.Explainability.ActionNamer.Default<TAction>();
+            this.playerNamer = playerNamer ?? GameMind.Explainability.PlayerNamer.From();
             Fallback = new JapaneseExplanationFormatter<TAction>(this.actionNamer, this.playerNamer);
         }
 
@@ -58,6 +58,12 @@ namespace GameMind.Llm
         /// <summary>直前の呼び出しで定型文に切り替えたか。</summary>
         public bool LastUsedFallback { get; private set; }
 
+        /// <summary>行動の名前の付け方。</summary>
+        public IActionNamer<TAction> ActionNamer => actionNamer;
+
+        /// <summary>プレイヤーの名前の付け方。</summary>
+        public IPlayerNamer PlayerNamer => playerNamer;
+
         /// <summary>直前の失敗の理由（成功なら null）。</summary>
         public string LastError { get; private set; }
 
@@ -67,23 +73,80 @@ namespace GameMind.Llm
         /// <param name="explanation">探索の説明。</param>
         /// <param name="counterfactuals">反実仮想の結果（任意）。</param>
         /// <param name="situation">局面の補足（任意、例："残り 3 ターン、AI の HP は 12"）。</param>
-        public async Task<string> NarrateAsync(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals = null,
-            string situation = null, CancellationToken cancellationToken = default)
+        public Task<string> NarrateAsync(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals = null,
+            string situation = null, CancellationToken cancellationToken = default) =>
+            NarrateAsync(explanation, counterfactuals, situation, null, cancellationToken);
+
+        /// <summary>
+        /// 説明を文章にする。extraFacts（JSON のオブジェクト）のメンバーを事実に加える（例：<see cref="LlmFacts.Concepts"/> の概念、
+        /// <see cref="LlmFacts.WhyNot{TAction}"/> の対比）。照合もそれを含めた事実で行う。
+        /// </summary>
+        public Task<string> NarrateAsync(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals,
+            string situation, JsonValue extraFacts, CancellationToken cancellationToken = default)
         {
             if (explanation == null) throw new ArgumentNullException(nameof(explanation));
-            var request = BuildRequest(explanation, counterfactuals, situation);
+            var request = BuildRequest(explanation, counterfactuals, situation, extraFacts);
+            return RunAsync(request, () => BuildFacts(explanation, counterfactuals, extraFacts), Verifier, new[] { situation, GameDescription, Style }, () =>
+            {
+                string text = Fallback.Format(explanation);
+                if (counterfactuals != null) text += "\n" + Fallback.Format(counterfactuals);
+                return text;
+            }, cancellationToken);
+        }
+
+        /// <summary>
+        /// 説明についての質問に、探索の事実（extraFacts を加えたもの）だけを使って答える。照合に落ちたら直させ、それでも駄目なら fallback の文を返す。
+        /// 「なぜ」以外の質問では、答えに選んだ手の名前がなくてもよい。対話型の説明は <see cref="LlmQuestionAnswerer{TState, TAction}"/> を使う。
+        /// </summary>
+        /// <param name="explanation">探索の説明。</param>
+        /// <param name="question">ユーザーの質問。</param>
+        /// <param name="extraFacts">質問に答えるために加える事実（JSON のオブジェクト、任意）。</param>
+        /// <param name="fallback">LLM が失敗したときの文（null なら説明の定型文）。</param>
+        /// <param name="requireChosenAction">答えに選んだ手の名前を必須にするか。</param>
+        public Task<string> AnswerAsync(Explanation<TAction> explanation, string question, JsonValue extraFacts = null, string fallback = null,
+            bool requireChosenAction = false, CancellationToken cancellationToken = default)
+        {
+            if (explanation == null) throw new ArgumentNullException(nameof(explanation));
+            if (string.IsNullOrWhiteSpace(question)) throw new ArgumentException("question is empty.", nameof(question));
+            var request = BuildAnswerRequest(explanation, question, extraFacts);
+            NarrationVerifier verifier = null;
+            if (Verifier != null)
+            {
+                verifier = new NarrationVerifier
+                {
+                    AllowedSmallInteger = Verifier.AllowedSmallInteger, Tolerance = Verifier.Tolerance,
+                    RequireChosenAction = Verifier.RequireChosenAction && requireChosenAction,
+                };
+            }
+            return RunAsync(request, () => BuildFacts(explanation, null, extraFacts), verifier, new[] { question, GameDescription },
+                () => fallback ?? Fallback.Format(explanation), cancellationToken);
+        }
+
+        /// <summary>質問に答える要求を組み立てる（送らない）。</summary>
+        public LlmRequest BuildAnswerRequest(Explanation<TAction> explanation, string question, JsonValue extraFacts = null)
+        {
+            var r = BuildRequest(explanation, null, null, extraFacts);
+            var user = new StringBuilder(r.User);
+            user.Append("ユーザーの質問: ").Append(question).Append('\n');
+            user.Append("この質問に、探索の事実だけを使って直接答えてください。事実から分からないことは「探索からは分かりません」と書いてください。\n");
+            return new LlmRequest { Model = r.Model, System = r.System, User = user.ToString(), MaxTokens = r.MaxTokens, Purpose = "answer" };
+        }
+
+        private async Task<string> RunAsync(LlmRequest request, Func<JsonValue> buildFacts, NarrationVerifier verifier, string[] context,
+            Func<string> fallback, CancellationToken cancellationToken)
+        {
             LastCheck = null;
             try
             {
-                var facts = Verifier != null ? BuildFacts(explanation, counterfactuals) : null;
+                var facts = verifier != null ? buildFacts() : null;
                 for (int attempt = 0; ; attempt++)
                 {
                     var r = await client.CompleteAsync(request, cancellationToken).ConfigureAwait(false);
                     if (r.IsIncomplete || r.Text.Trim().Length == 0) throw new LlmException("incomplete response (" + r.StopReason + ")");
                     string text = r.Text.Trim();
-                    if (Verifier != null)
+                    if (verifier != null)
                     {
-                        LastCheck = Verifier.Verify(text, facts, situation, GameDescription, Style);
+                        LastCheck = verifier.Verify(text, facts, context);
                         if (!LastCheck.IsValid)
                         {
                             // 事実と合わない解説は見せない。直させるのは MaxCorrections 回まで
@@ -105,9 +168,7 @@ namespace GameMind.Llm
             {
                 LastUsedFallback = true;
                 LastError = e.Message;
-                string text = Fallback.Format(explanation);
-                if (counterfactuals != null) text += "\n" + Fallback.Format(counterfactuals);
-                return text;
+                return fallback();
             }
         }
 
@@ -137,7 +198,11 @@ namespace GameMind.Llm
         }
 
         /// <summary>送る要求を組み立てる（送らない。プロンプトの確認・テスト用）。</summary>
-        public LlmRequest BuildRequest(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals = null, string situation = null)
+        public LlmRequest BuildRequest(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals = null, string situation = null) =>
+            BuildRequest(explanation, counterfactuals, situation, null);
+
+        /// <summary>送る要求を組み立てる（extraFacts のメンバーを事実に加える）。</summary>
+        public LlmRequest BuildRequest(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals, string situation, JsonValue extraFacts)
         {
             var system = new StringBuilder();
             system.Append("あなたはゲーム AI の思考を観客に伝える解説者です。\n");
@@ -146,6 +211,8 @@ namespace GameMind.Llm
             system.Append("- JSON にある事実と数値だけを使う。JSON にない数値・手・事情を作らない。\n");
             system.Append("- 勝率は百分率（整数）で、JSON の値を丸めて引用する。\n");
             system.Append("- 「なぜその手か」を、次点との差・想定進行・相手の予測・反実仮想のうち重要なものから説明する。\n");
+            system.Append("- concepts はネットの内部から読み取った見立て（確信の度合いつき）。断定せず「ネットは…と見ている」と書く。\n");
+            system.Append("- shallow_search が true なら、読みが浅いので勝率は参考値だと添える。\n");
             system.Append("- gap_within_search_noise が true なら、次点との差は探索の誤差の範囲で、はっきり優れているとは言わない。\n");
             system.Append("- 前置きや見出しを付けず、解説の文章だけを出力する。\n");
             if (GameDescription.Length > 0) system.Append("\nゲームの説明:\n").Append(GameDescription).Append('\n');
@@ -154,13 +221,16 @@ namespace GameMind.Llm
             user.Append("出力の言語: ").Append(Language).Append('\n');
             user.Append("文体: ").Append(Style).Append('\n');
             if (!string.IsNullOrEmpty(situation)) user.Append("局面の補足: ").Append(situation).Append('\n');
-            user.Append("探索の事実:\n").Append(BuildFacts(explanation, counterfactuals).ToString()).Append('\n');
+            user.Append("探索の事実:\n").Append(BuildFacts(explanation, counterfactuals, extraFacts).ToString()).Append('\n');
 
             return new LlmRequest { Model = Model, System = system.ToString(), User = user.ToString(), MaxTokens = MaxTokens, Purpose = "narrate" };
         }
 
         /// <summary>LLM に渡す事実（JSON）。数値は百分率に丸めてある。</summary>
-        public JsonValue BuildFacts(Explanation<TAction> e, CounterfactualReport<TAction> counterfactuals = null)
+        public JsonValue BuildFacts(Explanation<TAction> e, CounterfactualReport<TAction> counterfactuals = null) => BuildFacts(e, counterfactuals, null);
+
+        /// <summary>LLM に渡す事実（JSON）。extraFacts（オブジェクト）のメンバーを最後に加える。</summary>
+        public JsonValue BuildFacts(Explanation<TAction> e, CounterfactualReport<TAction> counterfactuals, JsonValue extraFacts)
         {
             int p = e.Player;
             var o = JsonValue.NewObject();
@@ -169,6 +239,7 @@ namespace GameMind.Llm
             o.Set("assessment", e.Assessment.ToString());
             o.Set("win_rate_percent", Pct(e.WinRate));
             if (e.IsProven) o.Set("proven_outcome", e.ProvenOutcome.ToString());
+            if (e.IsShallow) o.Set("shallow_search", true);
             if (e.HasAction)
             {
                 var chosen = Insight(e.Best, p);
@@ -241,6 +312,10 @@ namespace GameMind.Llm
                     cfs.Add(c);
                 }
                 o.Set("counterfactuals", cfs);
+            }
+            if (extraFacts != null && extraFacts.Kind == JsonKind.Object)
+            {
+                foreach (var k in extraFacts.Keys) o.Set(k, extraFacts.Get(k));
             }
             return o;
         }
