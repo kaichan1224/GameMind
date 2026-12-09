@@ -93,8 +93,23 @@ namespace GameMind.Tests.Neural
         [InlineData(NetworkKind.Transformer, 4)]
         public void WholeNetworkGradientMatchesNumeric(NetworkKind kind, int players)
         {
+            CheckWholeNetworkGradient(kind, SmallConfig(kind, players));
+        }
+
+        [Fact]
+        public void SpatialPolicyHeadGradientMatchesNumeric()
+        {
+            // 方策の大きさ = 盤のマス数（3×4 = 12）の全畳み込みの方策ヘッド
+            var c = NetworkConfig.ResNet(EncoderShape.Spatial(2, 3, 4), 12, 2, channels: 4, blocks: 2);
+            c.PolicyHead = PolicyHeadKind.Spatial;
+            c.ValueHidden = 6;
+            c.AuxHeads.Add(new AuxHeadConfig("opp_policy", 12, AuxTargetKind.Categorical, 0.5f));
+            CheckWholeNetworkGradient(NetworkKind.ResNet, c);
+        }
+
+        private static void CheckWholeNetworkGradient(NetworkKind kind, NetworkConfig config)
+        {
             var rng = new Xoshiro256(100 + (ulong)kind);
-            var config = SmallConfig(kind, players);
             var net = Network.Create(config, 7);
             PerturbNorms(net, rng);
             int batch = 3;
@@ -289,6 +304,75 @@ namespace GameMind.Tests.Neural
                 Assert.Equal(c.Input, back.Input);
                 Assert.Equal(3, back.AuxHeads.Count);
             }
+        }
+
+        [Fact]
+        public void SpatialPolicyHeadMapsCellsAndDropsTheDenseLayer()
+        {
+            var dense = NetworkConfig.ResNet(EncoderShape.Spatial(3, 5, 5), 25, 2, channels: 8, blocks: 2);
+            var spatial = dense.Clone();
+            spatial.PolicyHead = PolicyHeadKind.Spatial;
+            var a = Network.Create(dense, 1);
+            var b = Network.Create(spatial, 1);
+            Assert.Null(b.FindParameter("policy.out.weight"));
+            Assert.True(b.ParameterCount < a.ParameterCount);
+            // 出力は [N, 25]
+            var x = RandomInput(b, 2, new Xoshiro256(3));
+            var o = b.CreateOutput();
+            b.Forward(new Tape(false), x, null, o);
+            Assert.Equal(2 * 25, o.Policy.Length);
+            // JSON で往復でき、古い JSON（policyHead なし）は全結合として読む
+            Assert.Equal(PolicyHeadKind.Spatial, NetworkConfig.FromJson(JsonValue.Parse(spatial.ToJson().ToString())).PolicyHead);
+            var old = dense.ToJson();
+            var stripped = JsonValue.NewObject();
+            foreach (var k in old.Keys) if (k != "policyHead") stripped.Set(k, old[k]);
+            Assert.Equal(PolicyHeadKind.Dense, NetworkConfig.FromJson(stripped).PolicyHead);
+            // マスの数と方策の大きさが合わない・ResNet 以外では使えない
+            var wrong = NetworkConfig.ResNet(EncoderShape.Spatial(3, 5, 5), 26, 2);
+            wrong.PolicyHead = PolicyHeadKind.Spatial;
+            Assert.Throws<ArgumentException>(() => wrong.Validate());
+            var mlp = NetworkConfig.ResMlp(EncoderShape.Vector(4), 4, 2);
+            mlp.PolicyHead = PolicyHeadKind.Spatial;
+            Assert.Throws<ArgumentException>(() => mlp.Validate());
+        }
+
+        [Fact]
+        public void OverridesMergeOntoDefaults()
+        {
+            var defaults = NetworkConfig.ResNet(EncoderShape.Spatial(4, 9, 9), 81, 2, channels: 32, blocks: 4);
+            defaults.AuxHeads.Add(new AuxHeadConfig("opponent_policy", 81, AuxTargetKind.Categorical, 0.15f));
+
+            // ゲームで決まる項目は書かなくてよい
+            var c = NetworkConfig.FromJson(JsonValue.Parse("{\"blocks\":8}"), defaults);
+            Assert.Equal(8, c.Blocks);
+            Assert.Equal(32, c.Width);
+            Assert.Equal(defaults.Input, c.Input);
+            Assert.Equal(81, c.PolicySize);
+            Assert.Single(c.AuxHeads);
+
+            // 大きさの名前と、それより優先する明示の値
+            c = NetworkConfig.FromJson(JsonValue.Parse("{\"size\":\"medium\"}"), defaults);
+            Assert.Equal(96, c.Width);
+            Assert.Equal(10, c.Blocks);
+            c = NetworkConfig.FromJson(JsonValue.Parse("{\"size\":\"medium\",\"blocks\":7,\"policyHead\":\"spatial\"}"), defaults);
+            Assert.Equal(96, c.Width);
+            Assert.Equal(7, c.Blocks);
+            Assert.Equal(PolicyHeadKind.Spatial, c.PolicyHead);
+
+            // 種類を変えたら、その種類の small から始める
+            var tokens = NetworkConfig.Transformer(EncoderShape.Tokens(16, 8), 10, 2, dim: 64, blocks: 3, heads: 4);
+            c = NetworkConfig.FromJson(JsonValue.Parse("{\"kind\":\"resmlp\"}"), NetworkConfig.ResMlp(EncoderShape.Vector(10), 10, 2, 999, 1));
+            Assert.Equal(999, c.Width); // 種類が同じなら既定のまま
+            c = NetworkConfig.FromJson(JsonValue.Parse("{\"size\":\"large\"}"), tokens);
+            Assert.Equal(256, c.Width);
+            Assert.Equal(8, c.Heads);
+
+            // 書き間違い・知らない名前は拒む
+            Assert.Throws<FormatException>(() => NetworkConfig.FromJson(JsonValue.Parse("{\"widht\":64}"), defaults));
+            Assert.Throws<FormatException>(() => NetworkConfig.FromJson(JsonValue.Parse("{\"size\":\"huge\"}"), defaults));
+            Assert.Throws<FormatException>(() => NetworkConfig.FromJson(JsonValue.Parse("{\"kind\":\"1\"}"), defaults));
+            // 入力の形に合わない種類は、検査で分かる
+            Assert.Throws<ArgumentException>(() => NetworkConfig.FromJson(JsonValue.Parse("{\"kind\":\"transformer\"}"), defaults));
         }
 
         [Fact]

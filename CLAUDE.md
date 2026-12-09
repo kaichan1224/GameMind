@@ -22,6 +22,7 @@
 - 速さの主張はベンチマーク（`dotnet/GameMind.Benchmarks`）で裏付ける。
 
 ## 作業の進め方
+- ユーザーへの回答・説明・質問は日本語で書く（コード・コマンド・識別子はそのまま）。
 - 連続的なゲーム・LLM 連携の方針は `docs/design/continuous-and-llm.md`。
 - 作業したら `docs/progress/<マイルストーン>.md` に、やったこと・判断とその理由・テスト結果・残課題を追記する。並行作業との衝突を避けるため、`docs/progress.md`（索引）は 1 行追加するだけにする。
 - テスト：`cd dotnet && dotnet test GameMind.sln -c Release` が全件通ること。

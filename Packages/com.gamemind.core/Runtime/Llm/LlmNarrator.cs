@@ -64,6 +64,7 @@ namespace GameMind.Llm
         /// <param name="explanation">探索の説明。</param>
         /// <param name="counterfactuals">反実仮想の結果（任意）。</param>
         /// <param name="situation">局面の補足（任意、例："残り 3 ターン、AI の HP は 12"）。</param>
+        /// <param name="cancellationToken">取り消し（取り消しの例外だけは呼び出し元に伝える）。</param>
         public async Task<string> NarrateAsync(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals = null,
             string situation = null, CancellationToken cancellationToken = default)
         {

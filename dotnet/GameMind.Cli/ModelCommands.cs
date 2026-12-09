@@ -453,7 +453,11 @@ namespace GameMind.Cli
                 Console.WriteLine(formatter.Format(explanation));
                 Console.WriteLine();
                 Console.WriteLine((english ? "Candidates" : "候補") + $" ({result.Simulations} sims, {result.ElapsedMilliseconds:F0} ms):");
-                foreach (var a in result.Actions.Take(8))
+                // 選ばれた手は（証明で早く決まって訪問が少なくても）必ず先頭に出す
+                var cmp = EqualityComparer<TAction>.Default;
+                var shown = result.Actions.Where(a => result.HasAction && cmp.Equals(a.Action, result.BestAction))
+                    .Concat(result.Actions.Where(a => a.Visits > 0 && !(result.HasAction && cmp.Equals(a.Action, result.BestAction)))).Take(8);
+                foreach (var a in shown)
                 {
                     Console.WriteLine($"  {game.DescribeAction(snapshot, player, a.Action),-16} visits {a.Visits,6}  win {SearchExplainer.WinRateOf(a) * 100,5:F1}%  prior {a.Prior * 100,5:F1}%" + (a.Proof != ProofStatus.Unknown ? "  " + a.Proof : ""));
                 }

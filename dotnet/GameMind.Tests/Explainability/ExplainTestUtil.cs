@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -117,6 +118,36 @@ namespace GameMind.Tests.Explainability
                 bool has = false;
                 for (int i = 0; i < legal.Count; i++) has |= legal[i] == favorite;
                 for (int i = 0; i < legal.Count; i++) pri[i] = !has ? 1f : legal[i] == favorite ? 0.8f : 0.2f / (legal.Count - 1);
+                rollout.Evaluate(state, ctx, rng);
+                ctx.PriorsWritten = ctx.ActivePlayerCount > 0;
+            }
+        }
+
+        /// <summary>マスごとの事前確率を固定で返す評価器（価値はロールアウト）。表にない合法手は残りを等分する。</summary>
+        public sealed class TablePriorTicTacToeEvaluator : IEvaluator<TicTacToeState, int>
+        {
+            private readonly RolloutEvaluator<TicTacToeState, int> rollout;
+            private readonly Dictionary<int, float> table;
+
+            public TablePriorTicTacToeEvaluator(TicTacToeRules rules, Dictionary<int, float> table)
+            {
+                rollout = new RolloutEvaluator<TicTacToeState, int>(rules);
+                this.table = table;
+            }
+
+            public void Evaluate(TicTacToeState state, EvaluationContext<int> ctx, IRng rng)
+            {
+                var legal = ctx.LegalActions(0);
+                var pri = ctx.Priors(0);
+                float used = 0f;
+                int rest = 0;
+                for (int i = 0; i < legal.Count; i++)
+                {
+                    if (table.TryGetValue(legal[i], out float p)) used += p;
+                    else rest++;
+                }
+                for (int i = 0; i < legal.Count; i++)
+                    pri[i] = table.TryGetValue(legal[i], out float p) ? p : Math.Max(0f, 1f - used) / Math.Max(1, rest);
                 rollout.Evaluate(state, ctx, rng);
                 ctx.PriorsWritten = ctx.ActivePlayerCount > 0;
             }

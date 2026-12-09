@@ -20,6 +20,7 @@ namespace GameMind.Tests.Llm
         public readonly List<LlmRequest> Requests = new List<LlmRequest>();
         public string StopReason = "end_turn";
         public int DelayMs;
+        public Task Gate; // 設定すると、この Task が終わるまで応答しない
 
         public FakeLlm(Func<LlmRequest, string> respond)
         {
@@ -30,6 +31,7 @@ namespace GameMind.Tests.Llm
         {
             lock (Requests) Requests.Add(request);
             if (DelayMs > 0) await Task.Delay(DelayMs, cancellationToken);
+            if (Gate != null) await Gate;
             return new LlmResponse(respond(request), StopReason);
         }
     }
@@ -227,6 +229,44 @@ namespace GameMind.Tests.Llm
             }
             Assert.Equal(5, tried);
             Assert.Equal(5, guidedHits);
+        }
+
+        [Fact]
+        public async Task CacheSharedRequestSurvivesOneCallerCancelling()
+        {
+            // 同じ要求を待つ 2 人のうち 1 人が取り消しても、もう 1 人には応答が届き、記録もされる
+            var gate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fake = new FakeLlm(r => "ok") { Gate = gate.Task };
+            var cache = new CachingLlmClient(fake);
+            var req = new LlmRequest { System = "s", User = "u" };
+            using var cts = new CancellationTokenSource();
+            var first = cache.CompleteAsync(req, cts.Token);
+            var second = cache.CompleteAsync(req);
+            cts.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+            Assert.False(second.IsCompleted);
+            gate.SetResult(true);
+            Assert.Equal("ok", (await second).Text);
+            Assert.Single(fake.Requests);
+            Assert.Equal(1, cache.Count);
+        }
+
+        [Fact]
+        public void AdvisedRulesDoNotDuplicateEnumeratedActions()
+        {
+            // 列挙できるゲーム（サンプラーなし）では、助言の手が合法手と重複して 2 本の枝にならない
+            var rules = new TicTacToeRules();
+            var store = new LlmAdviceStore<TicTacToeState, int>(st => (ulong)st.ToString().GetHashCode());
+            var state = TicTacToeState.Parse(".........");
+            store.Put(state, new LlmAdvice<int>(0, new[] { new WeightedAction<int>(4, 0.7f), new WeightedAction<int>(8, 0.3f) }, 0, ""));
+            var advised = new AdvisedRules<TicTacToeState, int>(rules, store);
+            var buf = new ActionBuffer<int>();
+            advised.SampleActions(state, 0, 8, new Xoshiro256(1), buf);
+            var list = buf.AsSpan().ToArray();
+            Assert.Equal(9, list.Length);
+            Assert.Equal(9, list.Distinct().Count());
+            Assert.Equal(4, list[0]);
+            Assert.Equal(8, list[1]);
         }
 
         [Fact]

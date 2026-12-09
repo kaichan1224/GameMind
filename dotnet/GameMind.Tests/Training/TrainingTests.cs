@@ -640,9 +640,9 @@ namespace GameMind.Tests.Training
                     Assert.Equal(s.Turn, d.Player);
                     rules.Step(s, new[] { d.Chosen }, null);
                 }
-                Span<float> ret = stackalloc float[2];
+                var ret = new float[2];
                 rules.GetReturns(s, ret);
-                Assert.Equal(ret.ToArray(), g.Returns);
+                Assert.Equal(ret, g.Returns);
             }
             // 壊れたブロックは CRC で検出、書きかけのブロックは無視
             var bytes = ms.ToArray();

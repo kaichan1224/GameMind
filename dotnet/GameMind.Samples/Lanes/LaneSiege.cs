@@ -413,10 +413,23 @@ namespace GameMind.Samples.Lanes
             return true;
         }
 
+        /// <summary>
+        /// 両者のカードを同時に出す。ユニット・建物を先に置き、呪文はその後にかける（どちらの席の呪文も、同じ周期に出た相手のユニットに当たる）。
+        /// 席の順に出すと、席 1 の呪文だけが席 0 の出したてのユニットに当たり、席の有利不利が生まれる。
+        /// </summary>
+        public static void DeployBoth(LaneSiegeState s, LaneAction a0, LaneAction a1, out bool deployed0, out bool deployed1)
+        {
+            bool spell0 = !a0.IsWait && Spec(a0.Card).IsSpell, spell1 = !a1.IsWait && Spec(a1.Card).IsSpell;
+            deployed0 = deployed1 = false;
+            if (!spell0) deployed0 = Deploy(s, 0, a0);
+            if (!spell1) deployed1 = Deploy(s, 1, a1);
+            if (spell0) deployed0 = Deploy(s, 0, a0);
+            if (spell1) deployed1 = Deploy(s, 1, a1);
+        }
+
         public void Step(LaneSiegeState state, ReadOnlySpan<LaneAction> jointAction, IRng rng)
         {
-            Deploy(state, 0, jointAction[0]);
-            Deploy(state, 1, jointAction[1]);
+            DeployBoth(state, jointAction[0], jointAction[1], out _, out _);
             for (int t = 0; t < TicksPerDecision && !IsTerminal(state); t++) AdvanceTick(state);
         }
 

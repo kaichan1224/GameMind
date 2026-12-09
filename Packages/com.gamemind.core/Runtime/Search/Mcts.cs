@@ -1443,7 +1443,11 @@ namespace GameMind
             for (int depth = 0; depth < Config.PrincipalVariationLength; depth++)
             {
                 if (!nodeExpanded[node] || nodeVisits[node] == 0) break;
-                int active = 0;
+                int active = 0, acting = 0;
+                for (int seat = 0; seat < pc; seat++)
+                {
+                    if (slotEdgeCount[node * pc + seat] > 0) acting++;
+                }
                 for (int seat = 0; seat < pc; seat++)
                 {
                     int slot = node * pc + seat;
@@ -1451,10 +1455,24 @@ namespace GameMind
                     if (count == 0) continue;
                     int start = slotEdgeStart[slot];
                     int best = -1;
+                    // 1 人だけが指す局面では証明を優先する（勝ちが証明された手、なければ負けと証明されていない手）。
+                    // 証明済みの手は早く探索が止まるので、訪問回数だけで選ぶと最終手と食い違う
+                    int bestRank = -1;
                     for (int i = 0; i < count; i++)
                     {
                         int e = start + i;
-                        if (edgeVisits[e] > 0 && (best < 0 || edgeVisits[e] > edgeVisits[best])) best = e;
+                        if (edgeVisits[e] <= 0) continue;
+                        int rank = 1;
+                        if (acting == 1)
+                        {
+                            var proof = Proof(e, seat);
+                            rank = proof == ProofStatus.Win ? 2 : proof == ProofStatus.Loss ? 0 : 1;
+                        }
+                        if (best < 0 || rank > bestRank || (rank == bestRank && edgeVisits[e] > edgeVisits[best]))
+                        {
+                            best = e;
+                            bestRank = rank;
+                        }
                     }
                     if (best < 0) return pv;
                     chosen[active++] = best;

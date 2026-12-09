@@ -12,6 +12,20 @@ All notable changes to this project are documented here. The format follows [Kee
 - Samples: Artillery (continuous aim with wind) and Pursuit (continuous-time chase with simultaneous moves).
 - Sample: Lane Siege, an original two-lane real-time card battle (mana, hand cycling, hidden opponent hand). Search AI with a reaction delay, an exact opponent-hand belief, a token-based training definition (`--rules lanes`) with an opponent-hand auxiliary target, and a per-decision Japanese explanation (`LaneExplainer`).
 - CLI: `gamemind lanes` plays Lane Siege matches and writes a browser replay (HTML) that shows each AI decision with its reasons.
+- Model accuracy (`ModelAccuracy.Evaluate`, `ModelAccuracyReport`): policy top-1/top-3 agreement and cross-entropy, winner accuracy, Brier score, expected calibration error with a 10-bin calibration table, and a breakdown by game phase, measured on held-out `.gmr` games.
+- CLI: `train --snapshot-every n --validation <gmr>` keeps per-checkpoint models with their accuracy; `gamemind accuracy`, `gamemind models` (list and promote snapshots) and `gamemind dashboard` (self-contained HTML with learning curves, accuracy over time, calibration chart and model ledger; `--watch` refreshes it during training). `models --promote best` smooths noisy evaluations over neighbouring snapshots and prefers the newer model when scores tie within the standard error.
+- Gomoku: `baseline` setting (`rollout` or `heuristic`) for the evaluation opponent, and the 15×15 training config `configs/gomoku15.json`.
+- Network customization: `NetworkConfig.FromJson(overrides, defaults)` merges only the written fields onto the game's default network (input shape, action count and auxiliary heads come from the game), size presets (`tiny`/`small`/`medium`/`large`, `NetworkConfig.ApplySize`), case-insensitive kind names, and rejection of unknown fields. CLI: `--network <size | json | file>` for `train`, `offline` and `distill`, merged in the order game default → config `"network"` → `--network`; `gamemind network` prints the resolved network, parameter count and inference time, and compares sizes with `--compare`.
+- ResNet: fully convolutional policy head (`"policyHead": "Spatial"`, `PolicyHeadKind`) for games whose actions are the board cells; it replaces the dense H·W×H·W layer.
+
+### Fixed
+- The principal variation now starts with the chosen move when the solver proves a win early (it used to follow the most-visited move, which could differ from the decision); `gamemind explain` always lists the chosen move first among the candidates.
+- The explanation no longer calls the chosen move "not an obvious candidate" when its prior nearly ties the top prior (`ExplainerOptions.UnderratedMaxPriorShare`, default 0.5).
+- `ClaudeLlmClient` no longer sends an empty system block (the API rejects empty text blocks).
+- `CachingLlmClient`: a caller cancelling no longer cancels the shared request for other callers waiting on the same response; the response is still recorded.
+- `AdvisedRules` no longer adds an advised action twice when the inner rules enumerate legal actions (new `ActionBuffer<T>.Truncate`).
+- Lane Siege: both seats' units are placed before spells are cast (`LaneSiegeRules.DeployBoth`), so seat 1's spells no longer have an edge over freshly placed units.
+- `ModelAccuracy` leaves positions without a policy target (no legal action or an all-zero recorded policy) out of the policy metrics instead of counting them as misses.
 
 ## [0.1.0] - Unreleased
 
