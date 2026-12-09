@@ -32,6 +32,7 @@ namespace GameMind.Cli
   --eval-games <n> --eval-sims <n>
   --snapshot-every <n>      n 反復ごとにモデルを <dir>/models/iter-NNNN.gmm に残し、成績を iter-NNNN.json に書く（0 で無効）
   --validation <logs.gmr>   検証用の対局。評価・スナップショットの反復で、手の一致率と勝率予測の較正を測る
+  " + ProgressLine.Help + @"
 出力: <dir>/checkpoint.ckpt, model.gmm（自己対戦用のネット）, train.log, metrics.jsonl, config.json, models/
 進捗とモデルの一覧は gamemind dashboard --run <dir> で HTML にできる";
 
@@ -81,6 +82,7 @@ namespace GameMind.Cli
                 string init = args.Get("init");
                 string networkSpec = args.Get("network");
                 bool fresh = args.GetBool("fresh", false);
+                double progressInterval = ProgressLine.Interval(args);
                 args.Get("rules"); args.Get("settings"); args.Get("game");
                 args.WarnUnused();
 
@@ -114,6 +116,9 @@ namespace GameMind.Cli
                     log.Line($"game {game.Name} ({game.SchemaVersion}), network {net.Config.Kind} {net.Config.Width}x{net.Config.Blocks}, {net.ParameterCount:N0} parameters, " +
                         $"self-play {(sp.UseGumbel ? "Gumbel" : "PUCT")} {sp.FullSimulations}/{sp.FastSimulations} sims (p_full {sp.FullSearchProbability}), {pipeline.Config.GamesPerIteration} games/iter, {sp.Threads} threads");
                     pipeline.Log = log.Line;
+                    var selfPlayProgress = new ProgressLine("self-play", "games", progressInterval);
+                    pipeline.SelfPlayProgress = selfPlayProgress.Callback;
+                    int startIteration = pipeline.Iteration;
                     var total = Stopwatch.StartNew();
                     var arena = new Arena<TState, TAction>(game, sp);
                     GmrHeader valHeader = null;
@@ -127,6 +132,7 @@ namespace GameMind.Cli
                     }
                     while (pipeline.Iteration < iterations)
                     {
+                        selfPlayProgress.Restart($"iteration {pipeline.Iteration + 1}/{iterations} self-play");
                         var rep = pipeline.RunIteration();
                         pipeline.SaveCheckpoint(ckpt);
                         pipeline.SaveModel(Path.Combine(outDir, "model.gmm"));
@@ -182,6 +188,9 @@ namespace GameMind.Cli
                             m.Set("snapshot", "models/" + name + ".gmm");
                         }
                         metrics.WriteLine(m.ToString());
+                        // 反復全体の残り時間の見込み（この実行で終えた反復の平均から）
+                        if (progressInterval > 0 && pipeline.Iteration < iterations)
+                            log.Line(ProgressLine.Format("train", "iterations", pipeline.Iteration - startIteration, iterations - startIteration, total.Elapsed.TotalSeconds, DateTime.Now));
                         if (minutes > 0 && total.Elapsed.TotalMinutes >= minutes)
                         {
                             log.Line($"time budget of {minutes} minutes reached");
@@ -219,7 +228,8 @@ namespace GameMind.Cli
   --threads <n>             並列の対局数（既定 4）
   --sprt <elo0,elo1>        SPRT で判定がつくまで（最大 --games 局）
   --seed <n>
-  --scenarios               --a のモデルで、ゲーム定義の場面集（意図のある行動）を試す";
+  --scenarios               --a のモデルで、ゲーム定義の場面集（意図のある行動）を試す
+  " + ProgressLine.Help;
 
         public int Run(CliArgs args) => GameLoader.Load(args).Accept(new Visitor(args));
 
@@ -243,6 +253,7 @@ namespace GameMind.Cli
                 string specB = args.Get("b");
                 string sprtSpec = args.Get("sprt");
                 bool scenarios = args.GetBool("scenarios", false);
+                double progressInterval = ProgressLine.Interval(args);
                 args.Get("rules"); args.Get("settings"); args.Get("game");
                 args.WarnUnused();
 
@@ -262,6 +273,7 @@ namespace GameMind.Cli
                 }
                 else
                 {
+                    arena.Progress = new ProgressLine("arena", "games", progressInterval).Callback;
                     res = arena.Play(a, b, games, seed);
                     Console.WriteLine($"{a.Name} vs {b.Name}: {res}");
                 }
@@ -334,7 +346,8 @@ namespace GameMind.Cli
   --sims <n>                         局面を集める探索回数（既定 32）
   --steps <n> --batch <n> --lr <x> --temperature <x>
   --threads <n> --seed <n>
-  --eval-games <n>                   生徒（探索あり）と教師を対戦させる（0 で無効）";
+  --eval-games <n>                   生徒（探索あり）と教師を対戦させる（0 で無効）
+  " + ProgressLine.Help;
 
         public int Run(CliArgs args) => GameLoader.Load(args).Accept(new Visitor(args));
 
@@ -361,6 +374,7 @@ namespace GameMind.Cli
                 ulong seed = (ulong)args.GetInt("seed", 1);
                 int evalGames = args.GetInt("eval-games", 0);
                 string networkSpec = args.Get("network");
+                double progressInterval = ProgressLine.Interval(args);
                 var dc = new DistillConfig
                 {
                     Steps = args.GetInt("steps", 3000),
@@ -374,19 +388,21 @@ namespace GameMind.Cli
                 var sw = Stopwatch.StartNew();
                 var sp = new SelfPlayConfig { FullSimulations = sims, FullSearchProbability = 1f, UseGumbel = false, Threads = threads };
                 var model = PlayerModel<TState, TAction>.FromNetwork("teacher", teacher, game, TrainCommand.Search(game, sims), threads);
-                var positions = Distiller.CollectPositions(game, model, sp, games, seed, TrainingHeads.From(tc));
+                var progress = new ProgressLine("distill: teacher games", "games", progressInterval);
+                var positions = Distiller.CollectPositions(game, model, sp, games, seed, TrainingHeads.From(tc), progress.Callback);
                 Console.WriteLine($"collected {positions.Count} positions from {games} teacher games in {sw.Elapsed.TotalSeconds:F1}s");
                 var studentConfig = Distiller.PrepareStudentConfig(tc, kind, width, blocks);
                 studentConfig = NetworkSpec.Resolve(studentConfig, null, networkSpec) ?? studentConfig;
                 sw.Restart();
-                var rep = Distiller.Distill(teacher, studentConfig, positions, dc, game.Symmetry, seed, Console.WriteLine);
+                progress.Restart("distill: student training", "steps");
+                var rep = Distiller.Distill(teacher, studentConfig, positions, dc, game.Symmetry, seed, Console.WriteLine, progress.Callback);
                 Console.WriteLine($"teacher {rep.TeacherParameters:N0} params → student {rep.StudentParameters:N0} params ({kind} {width}x{blocks}); " +
                     $"top-1 agreement on held-out positions {rep.InitialAgreement:P1} → {rep.Agreement:P1} [{sw.Elapsed.TotalSeconds:F1}s]");
                 Models.Save(game, rep.Student, outPath, "distilled", new Dictionary<string, string> { ["agreement"] = rep.Agreement.ToString("F4") });
                 Console.WriteLine("student → " + outPath);
                 if (evalGames > 0)
                 {
-                    var arena = new Arena<TState, TAction>(game, new SelfPlayConfig { Threads = threads });
+                    var arena = new Arena<TState, TAction>(game, new SelfPlayConfig { Threads = threads }) { Progress = new ProgressLine("distill: student vs teacher", "games", progressInterval).Callback };
                     var a = PlayerModel<TState, TAction>.FromNetwork("student", rep.Student, game, TrainCommand.Search(game, sims), threads);
                     var res = arena.Play(a, model, evalGames, seed + 7);
                     Console.WriteLine($"student vs teacher ({sims} sims each): {res}");
@@ -415,6 +431,7 @@ namespace GameMind.Cli
   --network <spec>           ネットの構成。ゲームの既定に重ねる（大きさの名前・JSON・JSON ファイル。gamemind network で確認）
   --init <model.gmm>         初期の重み
   --eval-games <n> --eval-sims <n>   学習後に純 MCTS と対戦（0 で無効）
+  " + ProgressLine.Help + @"
 できたモデルは gamemind train --init <model.gmm> で自己対戦学習に引き継げる";
 
         public int Run(CliArgs args) => GameLoader.Load(args).Accept(new Visitor(args));
@@ -449,6 +466,7 @@ namespace GameMind.Cli
                 string init = args.Get("init");
                 int evalGames = args.GetInt("eval-games", 0);
                 int evalSims = args.GetInt("eval-sims", 100);
+                double progressInterval = ProgressLine.Interval(args);
                 args.Get("rules"); args.Get("settings"); args.Get("game");
                 args.WarnUnused();
 
@@ -470,13 +488,13 @@ namespace GameMind.Cli
                 var data = OfflineDataset.Build(header, games, oc, TrainingHeads.From(netConfig));
                 Console.WriteLine($"{files.Count} file(s), {data.Games} games, {data.Decisions} decisions used ({data.Skipped} filtered out by rating); mode {oc.Mode}");
                 var sw = Stopwatch.StartNew();
-                var rep = OfflineTrainer.Train(net, data, oc, game.Symmetry, seed, Console.WriteLine);
+                var rep = OfflineTrainer.Train(net, data, oc, game.Symmetry, seed, Console.WriteLine, new ProgressLine("offline " + oc.Mode, "steps", progressInterval).Callback);
                 Console.WriteLine($"{rep.Steps} steps in {sw.Elapsed.TotalSeconds:F1}s; validation top-1 (matches the logged move) {rep.ValidationAccuracy:P1}; policy targets on {rep.PolicyFraction:P0} of decisions");
                 Models.Save(game, net, outPath, "offline-" + oc.Mode);
                 Console.WriteLine("model → " + outPath);
                 if (evalGames > 0)
                 {
-                    var arena = new Arena<TState, TAction>(game, new SelfPlayConfig { Threads = 4 });
+                    var arena = new Arena<TState, TAction>(game, new SelfPlayConfig { Threads = 4 }) { Progress = new ProgressLine("offline: eval", "games", progressInterval).Callback };
                     var a = PlayerModel<TState, TAction>.FromNetwork("offline", net, game, TrainCommand.Search(game, evalSims), 4);
                     var res = arena.Play(a, Models.FromSpec(game, "mcts", evalSims, 4), evalGames, seed + 3);
                     Console.WriteLine($"offline model vs pure MCTS ({evalSims} sims each): {res}");
@@ -511,7 +529,8 @@ namespace GameMind.Cli
         public string Usage => @"gamemind record --rules <game> --a <model> --b <model> --out <logs.gmr> [options]
   " + Models.SpecHelp + @"
   --games <n> --sims <n> --sims-a <n> --sims-b <n> --threads <n> --seed <n>
-  --rating-a <x> --rating-b <x>   ログに書く強さ（既定 1500）";
+  --rating-a <x> --rating-b <x>   ログに書く強さ（既定 1500）
+  " + ProgressLine.Help;
 
         public int Run(CliArgs args) => GameLoader.Load(args).Accept(new Visitor(args));
 
@@ -534,10 +553,11 @@ namespace GameMind.Cli
                 var b = Models.FromSpec(game, args.Require("b"), args.GetInt("sims-b", sims), threads);
                 double ra = args.GetDouble("rating-a", 1500), rb = args.GetDouble("rating-b", 1500);
                 string outPath = args.Require("out");
+                double progressInterval = ProgressLine.Interval(args);
                 args.Get("rules"); args.Get("settings"); args.Get("game");
                 args.WarnUnused();
 
-                var arena = new Arena<TState, TAction>(game, new SelfPlayConfig { Threads = threads });
+                var arena = new Arena<TState, TAction>(game, new SelfPlayConfig { Threads = threads }) { Progress = new ProgressLine("record", "games", progressInterval).Callback };
                 var played = arena.PlayGames(a, b, games, seed);
                 var rules = game.Rules;
                 var players = new ActionBuffer<int>(4);

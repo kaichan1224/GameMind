@@ -291,6 +291,9 @@ namespace GameMind.Training
         /// <summary>反復ごとに呼ばれる記録の出力先（null なら出さない）。</summary>
         public Action<string> Log { get; set; }
 
+        /// <summary>自己対戦の対局が 1 局終わるたびに呼ばれる（反復ごとに 0 から数え直す。null なら呼ばない。ワーカーのスレッドから呼ばれる）。</summary>
+        public ProgressCallback SelfPlayProgress { get; set; }
+
         private Xoshiro256 RngFor(int iteration, ulong purpose) => new Xoshiro256(GameLog.Mix(GameLog.Mix(Config.Seed, (ulong)iteration), purpose));
 
         /// <summary>反復を 1 回行う。</summary>
@@ -340,7 +343,7 @@ namespace GameMind.Training
                 jobSeat[g] = seat;
                 jobs.Add(new GameJob { Id = nextGameId++, Seed = rng.NextULong(), Variant = variant, SeatModels = seats, RecordSeats = record });
             }
-            var runner = new GameRunner<TState, TAction>(game, models, sp);
+            var runner = new GameRunner<TState, TAction>(game, models, sp) { Progress = SelfPlayProgress };
             var played = runner.Play(jobs);
             report.SelfPlaySeconds = sw.Elapsed.TotalSeconds;
             report.Games = played.Length;

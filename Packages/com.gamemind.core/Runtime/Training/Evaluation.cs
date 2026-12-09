@@ -168,6 +168,9 @@ namespace GameMind.Training
             this.config = config ?? new SelfPlayConfig();
         }
 
+        /// <summary>対局が 1 局終わるたびに呼ばれる（null なら呼ばない）。ワーカーのスレッドから呼ばれる。</summary>
+        public ProgressCallback Progress { get; set; }
+
         /// <summary>games 局対戦する。</summary>
         public MatchResult Play(PlayerModel<TState, TAction> a, PlayerModel<TState, TAction> b, int games, ulong seed, int firstGame = 0)
         {
@@ -215,7 +218,7 @@ namespace GameMind.Training
                 int variant = game.VariantCount > 0 ? (int)(GameLog.Mix(s, 7) % (ulong)game.VariantCount) : 0;
                 jobs.Add(new GameJob { Id = g, Seed = s, Variant = variant, SeatModels = seats, RecordSeats = null });
             }
-            var runner = new GameRunner<TState, TAction>(game, new[] { a, b }, config);
+            var runner = new GameRunner<TState, TAction>(game, new[] { a, b }, config) { Progress = Progress };
             return runner.Play(jobs);
         }
 

@@ -79,7 +79,15 @@ namespace GameMind.Training
         }
 
         /// <summary>教師から生徒を学習する。positions の観測と合法手マスクだけを使う。</summary>
-        public static DistillReport Distill(Network teacher, NetworkConfig studentConfig, ReplayBuffer positions, DistillConfig config, ISymmetry symmetry, ulong seed, Action<string> log = null)
+        /// <param name="teacher">教師のネット。</param>
+        /// <param name="studentConfig">生徒の構成（<see cref="PrepareStudentConfig"/> で作る）。</param>
+        /// <param name="positions">学習に使う局面。</param>
+        /// <param name="config">蒸留の設定。</param>
+        /// <param name="symmetry">盤の対称性（水増しに使う）。</param>
+        /// <param name="seed">乱数のシード。</param>
+        /// <param name="log">途中経過の記録の出力先（全体の 10 分の 1 ごと）。</param>
+        /// <param name="progress">ステップごとの進み具合の通知（null なら呼ばない）。</param>
+        public static DistillReport Distill(Network teacher, NetworkConfig studentConfig, ReplayBuffer positions, DistillConfig config, ISymmetry symmetry, ulong seed, Action<string> log = null, ProgressCallback progress = null)
         {
             config = config ?? new DistillConfig();
             if (positions.Count == 0) throw new ArgumentException("no positions to distill on");
@@ -144,6 +152,7 @@ namespace GameMind.Training
                 opt.Step();
                 opt.ZeroGrad();
                 ema.Update();
+                progress?.Invoke(step + 1, config.Steps);
                 if (log != null && (step + 1) % Math.Max(1, config.Steps / 10) == 0)
                 {
                     var tmp = student.Clone();
@@ -160,7 +169,14 @@ namespace GameMind.Training
         /// <summary>
         /// 蒸留用の局面を集める：モデル（教師）で自己対戦し、本格的な探索をした局面の観測と合法手を記録する。
         /// </summary>
-        public static ReplayBuffer CollectPositions<TState, TAction>(GameDefinition<TState, TAction> game, PlayerModel<TState, TAction> model, SelfPlayConfig selfPlay, int games, ulong seed, TrainingHeads heads)
+        /// <param name="game">ゲーム定義。</param>
+        /// <param name="model">教師のモデル（探索つき）。</param>
+        /// <param name="selfPlay">自己対戦の設定。</param>
+        /// <param name="games">対局数。</param>
+        /// <param name="seed">乱数のシード。</param>
+        /// <param name="heads">補助ヘッドの並び。</param>
+        /// <param name="progress">対局が 1 局終わるたびの通知（null なら呼ばない。ワーカーのスレッドから呼ばれる）。</param>
+        public static ReplayBuffer CollectPositions<TState, TAction>(GameDefinition<TState, TAction> game, PlayerModel<TState, TAction> model, SelfPlayConfig selfPlay, int games, ulong seed, TrainingHeads heads, ProgressCallback progress = null)
         {
             var sp = selfPlay ?? new SelfPlayConfig();
             var jobs = new List<GameJob>(games);
@@ -173,7 +189,7 @@ namespace GameMind.Training
                 for (int p = 0; p < pc; p++) rec[p] = true;
                 jobs.Add(new GameJob { Id = g, Seed = rng.NextULong(), Variant = game.VariantCount > 0 ? rng.NextInt(game.VariantCount) : 0, SeatModels = seats, RecordSeats = rec });
             }
-            var played = new GameRunner<TState, TAction>(game, new[] { model }, sp).Play(jobs);
+            var played = new GameRunner<TState, TAction>(game, new[] { model }, sp) { Progress = progress }.Play(jobs);
             int total = 0;
             foreach (var pg in played) total += pg.Samples.Count;
             var buffer = new ReplayBuffer(Math.Max(1, total), game.Encoder.Shape.Size, game.ActionSpace.Size, pc, heads?.AuxSize ?? 0);

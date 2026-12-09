@@ -347,6 +347,9 @@ namespace GameMind.Training
             if (models.Count == 0) throw new ArgumentException("at least one model is required");
         }
 
+        /// <summary>対局が 1 局終わるたびに呼ばれる（null なら呼ばない）。ワーカーのスレッドから呼ばれる。</summary>
+        public ProgressCallback Progress { get; set; }
+
         /// <summary>直前の <see cref="Play"/> での推論の回数。</summary>
         public long LastBatchCount { get; private set; }
 
@@ -372,7 +375,14 @@ namespace GameMind.Training
             var workers = new Worker[threads];
             for (int w = 0; w < threads; w++) workers[w] = new Worker(this, scheduler, w, batchIndex);
             var results = new PlayedGame<TState>[jobs.Count];
-            scheduler.Run(jobs.Count, (w, j) => results[j] = workers[w].PlayGame(jobs[j]));
+            var progress = Progress;
+            long finished = 0, total = jobs.Count;
+            progress?.Invoke(0, total);
+            scheduler.Run(jobs.Count, (w, j) =>
+            {
+                results[j] = workers[w].PlayGame(jobs[j]);
+                progress?.Invoke(System.Threading.Interlocked.Increment(ref finished), total);
+            });
             LastBatchCount = scheduler.BatchCount;
             LastEvaluatedCount = scheduler.EvaluatedCount;
             return results;
