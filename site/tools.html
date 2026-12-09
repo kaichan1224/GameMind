@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>使い方 — GameMind</title>
+<meta name="description" content="GameMind の CLI（gamemind）の各コマンドと、Unity への組み込みの手順。">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<nav class="site-nav" aria-label="サイト内">
+  <div class="inner">
+    <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">GameMind</a>
+    <ul>
+      <li><a href="index.html">解説</a></li>
+      <li><a href="play.html">ブラウザで遊ぶ</a></li>
+      <li><a href="tools.html" aria-current="page">使い方</a></li>
+      <li><a href="papers.html">論文サーベイ</a></li>
+      <li><a href="https://github.com/kaichan1224/GameMind">GitHub ↗</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main class="narrow">
+  <h1>使い方</h1>
+  <p class="lead">GameMind は 2 つの道具でできています。ゲームの中で AI を動かす <b>Unity パッケージ</b>と、Unity の外で学習・評価・書き出しをする <b>CLI <code>gamemind</code></b> です。</p>
+
+  <nav class="toc" aria-label="このページの目次">
+    <b>このページの内容</b>
+    <ol>
+      <li><a href="#flow">全体の流れ</a></li>
+      <li><a href="#unity">Unity で AI を動かす</a></li>
+      <li><a href="#cli-setup">CLI を入れる</a></li>
+      <li><a href="#rules">ゲームの指定（--rules）</a></li>
+      <li><a href="#train">train</a> · <a href="#arena">arena</a> · <a href="#explain">explain</a></li>
+      <li><a href="#export">export</a> · <a href="#verify">verify</a></li>
+      <li><a href="#offline">offline</a> · <a href="#record">record</a> · <a href="#distill">distill</a></li>
+      <li><a href="#lanes">lanes</a></li>
+      <li><a href="#trouble">うまくいかないとき</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="flow">全体の流れ</h2>
+  <ol class="steps">
+    <li><b>ルールを書く</b>：ゲームのロジックを Unity に依存しない C# にして、<code>IGameRules</code> を実装します。</li>
+    <li><b>Unity で動かす</b>：探索だけで、学習なしに強い AI が動きます。説明文も出せます。ここで十分なら終わりです。</li>
+    <li><b>学習する（任意）</b>：同じロジックのソースを .NET のプロジェクトに取り込み、<code>gamemind train</code> で自己対戦学習します。</li>
+    <li><b>評価して書き出す</b>：<code>arena</code> で強さを確かめ、<code>export</code> で量子化した <code>.gmm</code> を作り、<code>verify</code> で検査します。</li>
+    <li><b>Unity に組み込む</b>：<code>.gmm</code> を Assets に置き、設定にモデルを指定します。</li>
+  </ol>
+
+  <h2 id="unity">Unity で AI を動かす</h2>
+  <p>Unity 2021.3 以降に対応しています。詳しい手順とコードの全体は<a href="https://github.com/kaichan1224/GameMind/blob/main/docs/guide/README.md">導入ガイド</a>にあります。</p>
+  <ol class="steps">
+    <li>
+      <b>パッケージを入れる</b>：Package Manager → <kbd>+</kbd> → <i>Add package from git URL</i> に次を入力します。
+<pre>https://github.com/kaichan1224/GameMind.git?path=Packages/com.gamemind.core</pre>
+      版を固定するときは <code>Packages/manifest.json</code> に <code>#v0.1.0</code> を付けて書きます。サンプルは Package Manager の GameMind → <i>Samples</i> から取り込めます。
+    </li>
+    <li>
+      <b>ロジックを切り離す</b>：<code>Assets/MyGame/Logic/</code> に asmdef を作り、<i>No Engine References</i> を有効にして <code>GameMind.Core</code> を参照します。<code>UnityEngine.Random</code> は引数の <code>IRng</code> に、<code>Mathf</code> は <code>System.Math</code> に置き換えます。
+<pre>{
+  "name": "MyGame.Logic",
+  "references": ["GameMind.Core"],
+  "noEngineReferences": true
+}</pre>
+    </li>
+    <li>
+      <b>ルールを書く</b>：1 人ずつ手番が回るゲームは <code>TurnBasedRules&lt;TState, TAction&gt;</code> を継承します。同時手番のゲームは <code>IGameRules</code> を直接実装し、隠し情報があれば <code>Determinize</code> を上書きします。
+<pre>public sealed class TicTacToeRules : TurnBasedRules&lt;Board, int&gt;
+{
+    public override int PlayerCount =&gt; 2;
+    public override Board Clone(Board s) =&gt; s.Clone();
+    protected override int CurrentPlayer(Board s) =&gt; s.Turn;
+    protected override void GetLegalActions(Board s, ActionBuffer&lt;int&gt; moves) { <span class="c">/* 空きマス */</span> }
+    protected override void Apply(Board s, int cell, IRng rng) { <span class="c">/* 石を置き、勝ちを判定 */</span> }
+    public override bool IsTerminal(Board s) =&gt; s.Winner &gt;= 0;
+    public override void GetReturns(Board s, Span&lt;float&gt; r) { <span class="c">/* +1 / -1 / 0 */</span> }
+}</pre>
+      書いたら <code>RulesValidator</code> で検査します。浅い複製、非決定性、終わらない対局を見つけられます。
+    </li>
+    <li><b>設定を作る</b>：<i>Assets → Create → GameMind → Settings</i> で <code>GameMindSettings</code> を作り、探索回数（例：800）と難易度（Beginner〜Expert）を決めます。</li>
+    <li>
+      <b>考えさせる</b>：MonoBehaviour から実行器を作り、<code>SearchAsync</code> を <code>await</code> します。AI が考えている間もゲームは描画を続けます。WebGL では自動でフレーム分割（1 フレーム 8 ms まで）になります。
+<pre>[SerializeField] GameMindSettings settings;
+GameMindRunner&lt;Board, int&gt; ai;
+
+void Awake() =&gt; ai = settings.CreateRunner(rules, new RolloutEvaluator&lt;Board, int&gt;(rules));
+
+async void OnAiTurn(Board board)
+{
+    SearchResult&lt;int&gt; result = await ai.SearchAsync(board, board.Turn);
+    Play(result.BestAction);
+    hintText.text = new JapaneseExplanationFormatter&lt;int&gt;().Format(SearchExplainer.Explain(result));
+}</pre>
+    </li>
+    <li><b>学習済みモデルを使う（任意）</b>：<code>gamemind export</code> で作った <code>.gmm</code> を Assets に置くと、インポーターが形式と推論を照合します。<code>GameMindSettings</code> の <i>Model</i> にそのアセットを、<i>Expected Schema Version</i> にスキーマの版を設定すると、<code>CreateRunner(rules, encoder, actions, fallback)</code> が自動でネットを使います。</li>
+    <li><b>プレイを記録する（任意）</b>：<code>GameMindRecorder</code> で人間の手と AI の手を <code>.gmr</code> に記録し、<code>gamemind offline</code> の学習に使えます。</li>
+  </ol>
+
+  <h2 id="cli-setup">CLI を入れる</h2>
+  <p>CLI は .NET 10 のツールです。NuGet から入れるか、リポジトリから直接実行します。</p>
+<pre><span class="c"># NuGet のツールとして入れる</span>
+dotnet tool install -g GameMind.Cli
+gamemind --help
+
+<span class="c"># リポジトリから実行する（以降の gamemind をこれに読み替える）</span>
+cd dotnet
+dotnet run --project GameMind.Cli -c Release -- --help</pre>
+  <p>各コマンドの詳しいオプションは <code>gamemind &lt;command&gt; --help</code> で見られます。このページのオプションの一覧は、その出力（CLI のソースの <code>Usage</code>）を写したものです（モデルの指定の説明は下の表にまとめました）。</p>
+  <div class="table-wrap"><table>
+    <tr><th>コマンド</th><th>やること</th></tr>
+    <tr><td><a href="#train">train</a></td><td>自己対戦で学習する（チェックポイントから自動で再開）</td></tr>
+    <tr><td><a href="#offline">offline</a></td><td>プレイログ（.gmr）から模倣学習・オフライン強化学習する</td></tr>
+    <tr><td><a href="#distill">distill</a></td><td>教師モデルから小さな生徒モデルを学習する</td></tr>
+    <tr><td><a href="#arena">arena</a></td><td>2 つのモデルを対戦させて成績・Elo 差を出す（SPRT・場面集も）</td></tr>
+    <tr><td><a href="#lanes">lanes</a></td><td>レーン攻城戦で AI 同士を対戦させ、勝率・リプレイ（HTML）を出す</td></tr>
+    <tr><td><a href="#record">record</a></td><td>2 つのモデルを対戦させてプレイログ（.gmr）を作る</td></tr>
+    <tr><td><a href="#export">export</a></td><td>量子化・検証データ付きで配布用の .gmm を書き出す</td></tr>
+    <tr><td><a href="#verify">verify</a></td><td>.gmm の形式・推論照合・互換性を検査する</td></tr>
+    <tr><td><a href="#explain">explain</a></td><td>局面を探索して理由を文章で出力する（反実仮想つき）</td></tr>
+  </table></div>
+
+  <h2 id="rules">ゲームの指定（--rules）</h2>
+  <p>ほとんどのコマンドは <code>--rules</code> で対象のゲームを受け取ります。</p>
+  <ul>
+    <li><b>組み込みのサンプル</b>：<code>tictactoe</code>、<code>gomoku</code>、<code>battle</code>（コマンドバトル）、<code>lanes</code>（レーン攻城戦）。まずはこれで試せます。</li>
+    <li><b>自分のゲーム</b>：<code>GameDefinition</code>（ルール・エンコーダ・行動空間）を含む DLL のパス。1 つの DLL に複数の定義があれば <code>--game &lt;名前&gt;</code> で選びます。</li>
+    <li><b>ゲームの設定</b>：<code>--settings</code> に JSON ファイルか JSON 文字列（例：<code>{"boardSize": 9}</code>）。</li>
+  </ul>
+  <p>モデルを受け取るオプション（<code>--a</code>・<code>--b</code>・<code>--model</code>）には、次のどれかを書きます。</p>
+  <div class="table-wrap"><table>
+    <tr><th>指定</th><th>意味</th></tr>
+    <tr><td><code>&lt;model.gmm&gt;</code></td><td>ネット＋探索</td></tr>
+    <tr><td><code>policy:&lt;model.gmm&gt;</code></td><td>ネットの方策だけ（探索 1 回）</td></tr>
+    <tr><td><code>mcts</code></td><td>純 MCTS（ゲームの比較用評価器。既定はランダム・ロールアウト）</td></tr>
+    <tr><td><code>random</code></td><td>一様ランダム</td></tr>
+  </table></div>
+
+  <h2 id="train"><code>train</code>：自己対戦で学習する</h2>
+<pre>gamemind train --rules &lt;game&gt; --out &lt;dir&gt; [options]
+  --config &lt;train.json&gt;     パイプラインの設定（PipelineConfig の JSON。"network" にネットの構成も書ける）
+  --settings &lt;json&gt;         ゲームの設定（例: {"boardSize": 9}）
+  --iterations &lt;n&gt;          反復数（既定 10。再開時は合計の反復数）
+  --minutes &lt;m&gt;             この時間を超えたら反復の区切りで止める
+  --games &lt;n&gt; --threads &lt;n&gt; --seed &lt;n&gt; --sims &lt;n&gt; --fast-sims &lt;n&gt;   設定の上書き
+  --gumbel true|false       Gumbel 探索（false なら PUCT ＋ Forced Playouts）
+  --init &lt;model.gmm&gt;        初期の重み（オフライン学習の結果を引き継ぐ）
+  --fresh                   既存のチェックポイントを無視して最初から
+  --eval-every &lt;n&gt;          n 反復ごとに純 MCTS（同じ探索回数）と対戦して記録（0 で無効）
+  --eval-games &lt;n&gt; --eval-sims &lt;n&gt;
+出力: &lt;dir&gt;/checkpoint.ckpt, model.gmm（自己対戦用のネット）, train.log, metrics.jsonl, config.json</pre>
+  <ol class="steps">
+    <li>まず小さく試します：<code>gamemind train --rules tictactoe --out runs/ttt --iterations 3</code></li>
+    <li>本番は時間で区切ると便利です：<code>gamemind train --rules gomoku --out runs/g9 --minutes 30 --eval-every 2</code>。止めても同じコマンドでチェックポイントから再開します。</li>
+    <li>進み具合は <code>runs/g9/train.log</code> と <code>metrics.jsonl</code>（損失・純 MCTS との対戦成績）で確認します。</li>
+  </ol>
+
+  <h2 id="arena"><code>arena</code>：強さを比べる</h2>
+<pre>gamemind arena --rules &lt;game&gt; --a &lt;model&gt; --b &lt;model&gt; [options]
+  --games &lt;n&gt;               対局数（既定 100。席は交互）
+  --sims &lt;n&gt;                両者の探索回数（既定 200）。--sims-a / --sims-b で個別に
+  --threads &lt;n&gt;             並列の対局数（既定 4）
+  --sprt &lt;elo0,elo1&gt;        SPRT で判定がつくまで（最大 --games 局）
+  --seed &lt;n&gt;
+  --scenarios               --a のモデルで、ゲーム定義の場面集（意図のある行動）を試す</pre>
+  <p>例：学習したモデルを、同じ探索回数の純 MCTS と 200 局対戦させます。</p>
+<pre>gamemind arena --rules gomoku --a runs/g9/model.gmm --b mcts --sims 64 --games 200</pre>
+  <p>新旧のモデルを比べるときは <code>--sprt 0,10</code> のように SPRT を使うと、差がはっきりした時点で打ち切れます。<code>--scenarios</code> は「瀕死の相手にとどめを刺す」のような、ゲーム定義に書いた場面で意図した行動をとるかを試します。</p>
+
+  <h2 id="explain"><code>explain</code>：判断の理由を出す</h2>
+<pre>gamemind explain --rules &lt;game&gt; [options]
+  --model &lt;spec&gt;              モデルの指定（既定 mcts）
+  --scenario &lt;name | n&gt;       ゲームの場面集から局面を選ぶ（--list-scenarios で一覧）
+  --moves &lt;i,j,...&gt;           初期局面から行動の番号（行動空間の位置）を順に指す（同時手番は 1 手番の行動を i/j と書く）
+  --variant &lt;n&gt;               初期局面の種類（チーム構成など）
+  --player &lt;n&gt;                説明するプレイヤー（既定は局面で手番のプレイヤー）
+  --sims &lt;n&gt;                  探索回数（既定 2000）
+  --seed &lt;n&gt;                  探索の乱数（既定 1）
+  --lang ja|en                出力の言語（既定 ja）
+  --counterfactual true|false ゲームが用意した仮定（例：HP が半分）で再探索して決め手を探す（既定 true）
+  --json                      構造化データ（JSON）で出力する</pre>
+  <p>例：三目並べで中央（4）と隅（0）に打った後の局面を説明させます。</p>
+<pre>$ gamemind explain --rules tictactoe --moves 4,0 --sims 800
+1を選びました。次点の3とはほぼ互角ですが、より多く読んで確かめたこちらを選びました。
+形勢は有利で、推定勝率は 69% です。想定進行：1 → 7 → 3 → 5 → 2 → 6。
+
+候補 (800 sims, 7 ms):
+  1                visits    240  win  70.2%  prior  14.3%
+  3                visits    203  win  70.0%  prior  14.3%
+  …</pre>
+  <p>コマンドバトルでは <code>--list-scenarios</code> で場面集を出し、<code>--scenario finish</code> のように選べます。反実仮想（「自分の HP が 1/4 なら最善手が変わる」）も付きます。</p>
+
+  <h2 id="export"><code>export</code>：配布用のモデルを書き出す</h2>
+<pre>gamemind export &lt;model.gmm | checkpoint.ckpt&gt; --out &lt;file.gmm&gt; [options]
+  --precision fp32|fp16|int8   重みの保存精度（既定 fp16）
+  --schema &lt;text&gt;              互換性の指紋に入れるスキーマの版（既定は元のモデルの値）
+  --rules &lt;game&gt; [--settings &lt;json&gt;]
+                               ゲームを指定すると、互換性を検査し、検証用サンプルをランダム対局の局面から作る（.ckpt では必須）
+  --samples &lt;n&gt;                検証用サンプルの数（既定 32）
+  --seed &lt;n&gt;                   サンプル局面を作る乱数のシード（既定 1）
+  --tolerance &lt;x&gt;              書き出し後に読み直して、元のモデル（fp32）との出力の差がこれを超えたら失敗（既定: fp32 1e-5, fp16 0.02, int8 0.1）
+  --meta key=value[,key=value] メタデータの追加</pre>
+<pre>gamemind export runs/g9/model.gmm --rules gomoku --precision fp16 --out Assets/AI/gomoku9.gmm</pre>
+  <p>fp16 は約半分のサイズで劣化がありませんでした。int8 は約 1/3 ですが、<code>arena</code> で劣化を確かめてから使ってください。</p>
+
+  <h2 id="verify"><code>verify</code>：モデルを検査する</h2>
+<pre>gamemind verify &lt;model.gmm&gt; [options]
+  --tolerance &lt;x&gt;             同梱サンプルとの出力の差の許容値（既定 1e-3）
+  --rules &lt;game&gt; [--settings &lt;json&gt;]   ゲームとの互換性（エンコーダの形・行動空間・プレイヤー数・スキーマの版）も検査する
+  --schema &lt;text&gt;             ゲームのスキーマの版の代わりにこの値と比べる
+終了コード: 0 合格 / 2 読み込みエラー / 4 照合または互換性の不一致</pre>
+  <p>CI に入れておくと、ゲームを変えたのにモデルを作り直し忘れた、という事故を防げます。</p>
+
+  <h2 id="offline"><code>offline</code>：プレイログから学習する</h2>
+<pre>gamemind offline --rules &lt;game&gt; --logs &lt;a.gmr,b.gmr | dir&gt; --out &lt;model.gmm&gt; [options]
+  --mode bc|filtered|awr     模倣（既定 awr：advantage-weighted）
+  --min-rating &lt;x&gt; --max-rating &lt;x&gt;   強さ（メタデータの players[i].rating）で手を選ぶ
+  --filter-min-return &lt;x&gt;    filtered の結果の下限（既定 0：勝った側の手だけ）
+  --awr-beta &lt;x&gt;             AWR の温度（既定 0.5）
+  --epochs &lt;n&gt; --batch &lt;n&gt; --lr &lt;x&gt; --seed &lt;n&gt;
+  --network &lt;json&gt;           ネットの構成（既定はゲーム定義の構成）
+  --init &lt;model.gmm&gt;         初期の重み
+  --eval-games &lt;n&gt; --eval-sims &lt;n&gt;   学習後に純 MCTS と対戦（0 で無効）
+できたモデルは gamemind train --init &lt;model.gmm&gt; で自己対戦学習に引き継げる</pre>
+  <ol class="steps">
+    <li>Unity の <code>GameMindRecorder</code> か <code>gamemind record</code> でログ（<code>.gmr</code>）を集めます。</li>
+    <li><code>gamemind offline --rules battle --logs logs/ --mode bc --out runs/bc.gmm</code> で人間らしい手を模倣します。勝った手を重く見るなら <code>--mode awr</code>。</li>
+    <li><code>gamemind train --rules battle --out runs/rl --init runs/bc.gmm</code> で自己対戦学習に引き継ぎます。</li>
+  </ol>
+
+  <h2 id="record"><code>record</code>：プレイログを作る</h2>
+<pre>gamemind record --rules &lt;game&gt; --a &lt;model&gt; --b &lt;model&gt; --out &lt;logs.gmr&gt; [options]
+  --games &lt;n&gt; --sims &lt;n&gt; --sims-a &lt;n&gt; --sims-b &lt;n&gt; --threads &lt;n&gt; --seed &lt;n&gt;
+  --rating-a &lt;x&gt; --rating-b &lt;x&gt;   ログに書く強さ（既定 1500）</pre>
+  <p>オフライン学習を試すためのログを、AI 同士の対戦で作ります。例：<code>gamemind record --rules battle --a mcts --b random --games 100 --out logs/battle.gmr</code></p>
+
+  <h2 id="distill"><code>distill</code>：小さなモデルを作る</h2>
+<pre>gamemind distill --rules &lt;game&gt; --teacher &lt;model.gmm&gt; --out &lt;student.gmm&gt; [options]
+  --kind resmlp|resnet|transformer   生徒の種類（既定は教師と同じ）
+  --width &lt;n&gt; --blocks &lt;n&gt;           生徒の幅とブロック数（既定 教師の半分の幅、ブロック数 2）
+  --games &lt;n&gt;                        局面を集める自己対戦の対局数（既定 200）
+  --sims &lt;n&gt;                         局面を集める探索回数（既定 32）
+  --steps &lt;n&gt; --batch &lt;n&gt; --lr &lt;x&gt; --temperature &lt;x&gt;
+  --threads &lt;n&gt; --seed &lt;n&gt;
+  --eval-games &lt;n&gt;                   生徒（探索あり）と教師を対戦させる（0 で無効）</pre>
+  <p>モバイル向けに推論を軽くしたいときに使います。<code>--eval-games</code> で教師との差を確かめてください。</p>
+
+  <h2 id="lanes"><code>lanes</code>：レーン攻城戦を対戦させる</h2>
+<pre>gamemind lanes [options]
+  --a &lt;ai&gt; --b &lt;ai&gt;        mcts | heuristic | random（既定 mcts と heuristic）
+  --sims &lt;n&gt;               MCTS の 1 ティックあたりのシミュレーション回数（既定 40）
+  --think &lt;ticks&gt;          MCTS の 1 回の判断にかけるティック数 = 反応遅延（既定 5 = 0.5 秒）
+  --rollout &lt;n&gt;            MCTS の評価のロールアウトの周期数（既定 30）
+  --no-predict             反応遅延の補償（局面の予測）を切る
+  --select puct|rm         同時手番の選び方（既定 puct：事前確率を使う。rm は Regret Matching）
+  --games &lt;n&gt;              試合数（既定 1。席は交互）
+  --seed &lt;n&gt;               最初の試合のシード（既定 1）
+  --html &lt;path&gt;            最初の試合のリプレイを HTML（ブラウザで再生）で書く
+  --json &lt;path&gt;            最初の試合のリプレイを JSON で書く</pre>
+<pre>$ gamemind lanes --seed 7 --html replay.html
+game 1: mcts(200/decision) (blue) vs heuristic (red) seed 7 → mcts, crowns 1-0, 180.0s, 3366 ms</pre>
+  <p>できた <code>replay.html</code> はブラウザで開くだけで再生できます（<a href="play.html#lanes">体験ページ</a>に例があります）。<code>--think 10</code> で反応を遅くしたり、<code>--select rm</code> で同時手番の選び方を変えたりして、勝率の変化を比べられます。</p>
+
+  <h2 id="trouble">うまくいかないとき</h2>
+  <ul>
+    <li><b><code>ModelCompatibilityException</code></b>：メッセージに違い（例：行動空間のサイズ）が列挙されます。ゲームを変えたら学習し直すか、スキーマの版を上げます。</li>
+    <li><b><code>RulesValidator</code> の失敗</b>：多いのは、<code>Clone</code> が配列を共有している、<code>UnityEngine.Random</code> を使っている、終局しない、の 3 つです。</li>
+    <li><b>AI が弱い</b>：まず探索回数を増やします。足りなければ評価器にゲームの知識を入れるか、学習を使います。</li>
+    <li><b>AI が隠し情報を覗いている</b>：<code>Determinize</code> を上書きしていないと、AI は真の状態で読みます。</li>
+    <li><b>WebGL でカクつく</b>：<code>FrameBudgetMilliseconds</code> を下げます。</li>
+  </ul>
+</main>
+
+<footer class="site-footer">
+  <div class="inner">
+    <span>GameMind · MIT License © GameMind contributors</span>
+    <a href="https://github.com/kaichan1224/GameMind/blob/main/docs/guide/README.md">導入ガイド</a>
+    <a href="https://github.com/kaichan1224/GameMind/blob/main/docs/api/README.md">API リファレンス</a>
+  </div>
+</footer>
+</body>
+</html>

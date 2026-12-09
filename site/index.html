@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GameMind — ルールを書けば、強くて理由を説明できるゲーム AI</title>
+<meta name="description" content="GameMind は Unity と .NET のための pure C# のゲーム AI 基盤です。MCTS、ニューラルネット、自己対戦の強化学習、説明可能 AI、Claude 連携を外部依存ゼロで提供します。">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+<script>
+  // 以前のデモの URL（/GameMind/?scene=Gomoku など）を WebGL のビルドへ転送する
+  if (/[?&]scene=/.test(location.search)) location.replace("webgl/" + location.search + location.hash);
+</script>
+</head>
+<body>
+<nav class="site-nav" aria-label="サイト内">
+  <div class="inner">
+    <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">GameMind</a>
+    <ul>
+      <li><a href="index.html" aria-current="page">解説</a></li>
+      <li><a href="play.html">ブラウザで遊ぶ</a></li>
+      <li><a href="tools.html">使い方</a></li>
+      <li><a href="papers.html">論文サーベイ</a></li>
+      <li><a href="https://github.com/kaichan1224/GameMind">GitHub ↗</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main>
+  <section class="hero">
+    <div>
+      <h1>ルールを書けば、<br>強くて理由を説明できる AI が手に入る。</h1>
+      <p class="lead">GameMind は Unity と .NET のためのゲーム AI のライブラリです。ゲームのルールを普通の C# で一度書くと、同じコードから「探索で強く打つ AI」「自己対戦で学習してさらに強くなる AI」「なぜその手を選んだかを言葉で説明する AI」が得られます。外部のパッケージやネイティブのライブラリは使いません。</p>
+      <div class="buttons">
+        <a class="btn primary" href="play.html">▶ ブラウザで遊ぶ</a>
+        <a class="btn" href="tools.html">使い方を見る</a>
+        <a class="btn" href="https://github.com/kaichan1224/GameMind">GitHub</a>
+      </div>
+      <p class="small muted">MIT ライセンス · C# 9 / netstandard2.1 · Unity 2021.3 以降 · 版 0.1.0</p>
+    </div>
+    <img class="logo" src="assets/logo.svg" alt="GameMind のロゴ：盤の上の探索木と、選んだ読み筋">
+  </section>
+
+  <nav class="toc" aria-label="このページの目次">
+    <b>このページの内容</b>
+    <ol>
+      <li><a href="#why">なぜ GameMind か</a></li>
+      <li><a href="#overview">全体の構成</a></li>
+      <li><a href="#mcts">MCTS とその発展</a></li>
+      <li><a href="#uncertainty">運・隠し情報・同時手番</a></li>
+      <li><a href="#neural">ニューラルネット</a></li>
+      <li><a href="#training">自己対戦の強化学習</a></li>
+      <li><a href="#xai">説明可能 AI</a></li>
+      <li><a href="#unity">Unity 統合</a></li>
+      <li><a href="#continuous">連続的なゲームと LLM 連携</a></li>
+      <li><a href="#results">計測結果</a></li>
+      <li><a href="#next">次に読むもの</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="why">なぜ GameMind か</h2>
+  <p>ゲームの AI は、これまで次の 2 つのどちらかを選ぶことが多くありました。</p>
+  <div class="grid two">
+    <div class="card"><h3>手書きのルール</h3><p>「HP が減ったら回復」のような条件分岐を積み上げる方法です。動きは予測しやすいものの、想定外の局面に弱く、ゲームの調整のたびに書き直しが要ります。</p></div>
+    <div class="card"><h3>機械学習</h3><p>強くできる一方、学習の仕組みを別に用意する必要があります。WebGL やコンソールで動く推論ランタイムも限られます。なぜその手を選んだのかも分かりにくくなります。</p></div>
+  </div>
+  <p>GameMind は第 3 の道を用意します。ルールを C# で書くと、次の 3 つが同じコードから得られます。</p>
+  <div class="grid">
+    <div class="card"><span class="tag">今日から</span><h3>強い相手</h3><p>モンテカルロ木探索（MCTS）で、学習なしにルールだけで先を読んで打ちます。サイコロ、伏せ札、同時手番も扱えます。</p></div>
+    <div class="card"><span class="tag">明日には</span><h3>もっと強い相手</h3><p>Unity の外で自己対戦学習したネットを <code>.gmm</code> ファイルとして置くだけで使えます。Editor・IL2CPP・WebGL で同じ推論コードが動きます。</p></div>
+    <div class="card"><span class="tag">いつでも</span><h3>「なぜ」を説明できる</h3><p>判断ごとに、推定勝率、次点の手、相手の手の予測、想定進行、判断が変わる条件を出せます。そのままプレイヤーに見せられます。</p></div>
+  </div>
+  <p>対象は、ボードゲーム、カードゲーム、タクティクス、RPG のバトル、パズルなどの<b>非リアルタイム</b>のゲームが中心です。0.1 以降の拡張（M8）で、0.1〜0.5 秒ごとに判断すればよい連続的なゲーム（リアルタイムのカード対戦など）にも広げました。</p>
+
+  <h2 id="overview">全体の構成</h2>
+  <p>GameMind は層に分かれています。下の層ほど基本的で、上の層は下の層だけを使います。UnityEngine を参照するのは一番上の Unity 層だけで、それ以外は .NET のライブラリとしてサーバーやテスト、学習用の CLI からも使えます。</p>
+  <div class="layers" role="img" aria-label="層の構成：Core の上に Search と Neural、その上に Training と Explainability、その上に Llm、一番上に Unity">
+    <div class="row"><div class="box hi"><b>Unity</b>実行器・設定・モデルのインポーター・プレイの記録</div></div>
+    <div class="arrow">▲ 使う</div>
+    <div class="row"><div class="box"><b>Llm</b>Claude などの LLM に実況・助言・方針を任せる遅い層（HTTP は持たない）</div></div>
+    <div class="arrow">▲</div>
+    <div class="row">
+      <div class="box"><b>Training</b>自己対戦・オフライン学習・リーグ・蒸留</div>
+      <div class="box"><b>Explainability</b>説明文・寄与・反実仮想</div>
+    </div>
+    <div class="arrow">▲</div>
+    <div class="row">
+      <div class="box"><b>Search</b>MCTS の各種・MCCFR・リアルタイムの思考器</div>
+      <div class="box"><b>Neural</b>テンソル・自動微分・ネット・<code>.gmm</code></div>
+    </div>
+    <div class="arrow">▲</div>
+    <div class="row"><div class="box"><b>Core</b>ルールの型・乱数・評価器・ルールの検証</div></div>
+  </div>
+  <p>ゲーム側が書くのは、ルール（<code>IGameRules</code> か、1 人ずつ手番が回るゲーム向けの <code>TurnBasedRules</code>）だけです。学習するときは、局面を数値にする<b>エンコーダ</b>と、手を番号にする<b>行動空間</b>を足します。</p>
+  <p>探索のループやテンソル演算のような何万回も回る部分（ホットパス）では、メモリの割り当てをしません。ノードは配列上の構造体（SoA）に持ち、ルールと評価器はジェネリック型引数で受け取ってインターフェース呼び出しのコストを避けます。WebGL やモバイルでもガベージコレクションで止まらないようにするためです。</p>
+
+  <h2 id="mcts">MCTS とその発展</h2>
+  <p><b>モンテカルロ木探索（MCTS）</b>は、「よさそうな手を重点的に、何度も先まで試す」ことで手を選ぶ方法です。1 回のシミュレーションは次の 4 段階です。</p>
+  <ol class="steps">
+    <li><b>選択</b>：根（いまの局面）から、これまでの成績がよい手と、まだ試していない手のバランスをとって枝をたどります。</li>
+    <li><b>展開</b>：まだ木にない局面に着いたら、そこに新しいノードを作ります。</li>
+    <li><b>評価</b>：その局面がどれくらい有利かを見積もります。ランダムに最後まで打つ（ロールアウト）か、ニューラルネットや手作りの評価関数を使います。</li>
+    <li><b>逆伝播</b>：見積もりを、たどってきた枝すべての成績に足し込みます。</li>
+  </ol>
+  <p>これを数百〜数千回くり返し、最もよく訪れた手を選びます。ルールさえあれば動くので、学習なしでもそこそこ強く、時間をかけるほど強くなります。GameMind は、囲碁や将棋の AI の研究で育った次の改良を取り入れています。</p>
+  <div class="table-wrap"><table>
+    <tr><th>手法</th><th>何をするか</th></tr>
+    <tr><td>PUCT</td><td>ネットや評価器が出す「事前確率」を手の選び方に混ぜ、有望な手から読む（AlphaZero 型）</td></tr>
+    <tr><td>FPU・探索係数の調整</td><td>まだ試していない手の初期値と、訪問数に応じた探索の強さを調整する（KataGo・Leela Chess Zero の知見）</td></tr>
+    <tr><td>Gumbel AlphaZero</td><td>少ない探索回数でも方策がよくなる、ノイズと順次の絞り込みによる手の選び方</td></tr>
+    <tr><td>MCTS-Solver</td><td>勝ち・負けが確定した枝を証明して刈り込む。詰みのある局面で強い</td></tr>
+    <tr><td>グラフ探索</td><td>違う手順で同じ局面に合流したとき、統計を共有する</td></tr>
+    <tr><td>Progressive Widening</td><td>手が多いとき、訪問数に応じて少しずつ候補を開く</td></tr>
+    <tr><td>木の再利用</td><td>相手が指した後も、前回の読みの続きを使う</td></tr>
+    <tr><td>ツリー並列・ルート並列</td><td>複数のスレッドで 1 本の木を育てる、または別々の木を育てて合算する（4 スレッドで 3.4〜4.4 倍）</td></tr>
+    <tr><td>フレーム分割探索</td><td>スレッドが使えない WebGL で、1 フレームに数ミリ秒ずつ読み進める</td></tr>
+  </table></div>
+
+  <h2 id="uncertainty">運・隠し情報・同時手番</h2>
+  <p>RPG のバトルやカードゲームには、将棋にない難しさが 3 つあります。GameMind はそれぞれに専用の仕組みを持っています。</p>
+  <div class="grid">
+    <div class="card"><h3>運（確率）</h3><p>ダメージの乱数や山札は<b>チャンスノード</b>として扱います。結果の種類が多いときは、乱数を引き直しながら同じ手順をたどる <b>Open-Loop</b> 探索や、似た結果を 1 つの枝にまとめるグループ化を使います。</p></div>
+    <div class="card"><h3>隠し情報</h3><p>相手の手札など見えない情報は、「ありうる状態」を仮定して読みます（<b>決定化</b>、<b>ISMCTS</b>）。AI は真の状態を覗きません。どの状態がもっともらしいかは<b>信念モデル</b>で重みづけできます。</p></div>
+    <div class="card"><h3>同時手番</h3><p>両者が同時に技を選ぶバトルでは、相手の選択を読み合う必要があります。<b>Regret Matching</b> や事前確率を使う <b>Decoupled PUCT</b> で、混合戦略（「60% でこの技」）を求めます。</p></div>
+  </div>
+  <p>ポーカーのように隠し情報が勝負の中心になるゲームには、<b>MCCFR</b>（Discounted CFR）も用意しています。Leduc Hold'em では、相手につけ込まれる余地（可搾取量）を 2.374 から 0.058 まで下げました。</p>
+
+  <h2 id="neural">ニューラルネット</h2>
+  <p>局面の評価と事前確率をニューラルネットに任せると、探索が格段に効率よくなります。GameMind はネットの推論と学習を pure C# で実装しています。ONNX や Sentis などの外部ランタイムは要りません。</p>
+  <ul>
+    <li><b>テンソルと自動微分</b>：学習に必要な逆伝播まで自前で持ち、行列積は SIMD（<code>Vector&lt;float&gt;</code>）で速くしています。</li>
+    <li><b>ネットの種類</b>：盤面向けの ResNet、汎用の ResMLP、可変長の入力（手札や場のユニット）向けの Transformer。</li>
+    <li><b>出力</b>：方策（各手の確率）と価値に加え、勝ち・引き分け・負けの 3 値（WDL）や、相手の手札の予測などの補助ヘッド。</li>
+    <li><b>最適化</b>：AdamW・Muon と、重みの指数移動平均（EMA）。</li>
+    <li><b>配布形式 <code>.gmm</code></b>：fp32・fp16・int8 で保存でき、検証用の入出力のサンプルを同梱します。読み込み時にその環境の推論結果が書き出し時と一致するかを照合できます。</li>
+  </ul>
+  <p>ResMLP（幅 128・4 ブロック）の推論は 1 局面あたり約 19 マイクロ秒です。fp16 に量子化した五目並べのモデルは、元の fp32 と 200 局対戦して勝率 50.0%（劣化なし）でした。</p>
+
+  <h2 id="training">自己対戦の強化学習</h2>
+  <p>AlphaZero と同じく、AI 同士を対戦させて強くします。学習は Unity の外の .NET（CLI <code>gamemind train</code>）で行い、Unity と同じルールのソースを使います。</p>
+  <ol class="steps">
+    <li>いまのネットと探索で自己対戦し、各局面で「探索の結果どの手を何回読んだか」と「最終的な勝敗」を記録します。</li>
+    <li>ネットの方策を探索の結果に、価値を勝敗に近づけるよう学習します。</li>
+    <li>強くなったネットでまた自己対戦します。これをくり返します。</li>
+  </ol>
+  <p>効率を上げる工夫として、探索回数を局面ごとに変える Playout Cap Randomization、Forced Playouts、過去の局面を新しいネットで読み直す Reanalyse、盤面の対称性による水増しを入れています。強さは SPRT と Elo で判定し、相手を多様にするリーグ学習もできます。</p>
+  <p>自己対戦のほかに、次の学習もできます。</p>
+  <ul>
+    <li><b>オフライン学習</b>（<code>gamemind offline</code>）：人間や AI のプレイログ（<code>.gmr</code>）から模倣学習（BC）や、勝った手を重く見るオフライン強化学習（AWR など）をします。</li>
+    <li><b>蒸留</b>（<code>gamemind distill</code>）：大きな教師ネットから、スマートフォン向けの小さな生徒ネットを作ります。</li>
+  </ul>
+  <p>同梱の五目並べ 9×9 は、CPU で 15 分の自己対戦で学習したネットで、同じ探索回数の純 MCTS に勝率 91% でした。</p>
+
+  <h2 id="xai">説明可能 AI</h2>
+  <p>探索は「どの手を何回読み、それぞれの勝率はいくらか」という記録を残します。GameMind はこれを文章にします。次はコマンドバトルのサンプルで <code>gamemind explain</code> を実行した実際の出力です（技の名前はサンプルのオリジナルです）。</p>
+  <pre>Plain Strikeを選びました。次点のGale Slashとはほぼ互角ですが、より多く読んで確かめたこちらを選びました。
+形勢は不利で、推定勝率は 28% です。プレイヤー1はPebble Shotを 47% の確率で選ぶと予想しています
+（次いでMoonlit Edge 24%、交代: Dawnback 13%）。
+
+仮定「自分の HP が 1/4」では、最善手がPlain StrikeからQuick Jabに変わります（推定勝率 28% → 17%）。</pre>
+  <ul>
+    <li><b>探索の説明</b>：形勢、次点との差、相手の手の予測、想定進行、「直感（事前確率）では目立たなかったが読むと最善だった手」。日本語と英語で出せます。</li>
+    <li><b>反実仮想</b>：「HP が半分だったら？」のように局面を書き換えて読み直し、判断が変わる境目を探します。</li>
+    <li><b>特徴量の寄与</b>：学習済みのネットについて、Integrated Gradients、Shapley 値、Attention Rollout で「どの入力が判断に効いたか」を出します。</li>
+  </ul>
+
+  <h2 id="unity">Unity 統合</h2>
+  <ul>
+    <li><b><code>GameMindRunner</code></b>：局面を複製してから考えるので、AI が考えている間もゲームは描画と演出を続けられます。通常はワーカースレッドで、WebGL では自動でフレーム分割に切り替わります。</li>
+    <li><b><code>GameMindSettings</code></b>：探索回数や時間、難易度のプリセット（Beginner〜Expert）を ScriptableObject で決めます。</li>
+    <li><b><code>.gmm</code> のインポーター</b>：モデルを Assets に置くと、インポート時に形式と推論を照合します。ゲームとモデルの形が合わないときは、何が違うかを列挙したエラーで止めます。</li>
+    <li><b><code>GameMindRecorder</code></b>：人間のプレイを記録し、オフライン学習に使えます。</li>
+    <li><b><code>RulesValidator</code></b>：浅い複製、非決定性、終わらない対局など、ルールの実装のよくある誤りを検出します。</li>
+  </ul>
+  <p>同梱のサンプル（五目並べ、コマンドバトル、Leduc ポーカー）は、Unity WebGL（IL2CPP）で<a href="play.html">ブラウザで遊べます</a>。</p>
+
+  <h2 id="continuous">連続的なゲームと LLM 連携</h2>
+  <p>M8 で、対象を「ゲーム時間は連続的に流れるが、判断は数十〜数百ミリ秒ごとでよいゲーム」に広げ、Claude を探索の外側で使う仕組みを加えました。基本方針は、<b>探索の核は離散のまま保つ</b>、<b>探索のループに LLM を入れない</b>、<b>再現性を壊さない</b>、の 3 つです。</p>
+  <div class="grid two">
+    <div class="card">
+      <h3>連続値と連続時間</h3>
+      <p><b>行動のサンプリング</b>（<code>IActionSampler</code>）：砲撃の角度や強さのような連続値の手は、ノードごとに有限個の候補を引いて枝にします。15° 刻みの離散化では 1 発目の命中が 40 局面中 9 回だったのが、128 候補のサンプリングで 39 回になりました。</p>
+      <p><b><code>RealtimeController</code></b>：毎フレーム呼ぶ思考器です。決まった周期で局面を複製して読み、読み終わるまでは直前の行動を続けます。考える時間がそのまま「反応の遅さ」になり、人間らしさの調整にも使えます。</p>
+    </div>
+    <div class="card">
+      <h3>Claude（LLM）連携</h3>
+      <p>LLM の応答は数百ミリ秒〜数秒かかり、探索のループとは時間の桁が 4〜5 違います。そこで LLM は「遅い層」だけに置き、探索は LLM を待ちません。</p>
+      <p><code>LlmNarrator</code> は探索の事実だけを渡して実況・解説を書かせ、<code>LlmActionAdvisor</code> は候補の手と事前確率を助言させ、<code>LlmStrategist</code> は方針の数値を決めさせます。最終判断は常に読みで決まり、悪い助言は読みで覆ります。応答は <code>CachingLlmClient</code> で記録・再生でき、同じ記録なら同じ結果になります。</p>
+    </div>
+  </div>
+  <p>サンプルの<b>レーン攻城戦</b>は、2 レーンのリアルタイムのカード対戦です。0.5 秒の反応遅延がある探索 AI が、遅延なしの手書きの方針に 20 戦 20 勝しました。判断ごとの理由と相手の手札の推定が付いたリプレイを<a href="play.html#lanes">体験ページ</a>で見られます。</p>
+
+  <h2 id="results">計測結果</h2>
+  <p>すべてリポジトリのテストと実験の値です。条件は <a href="https://github.com/kaichan1224/GameMind/tree/main/docs/progress">docs/progress/</a> にあります。</p>
+  <div class="table-wrap"><table>
+    <tr><th>項目</th><th>結果</th></tr>
+    <tr><td>自己対戦で学習した五目並べ 9×9 のネット 対 純 MCTS（同じ 64 回）</td><td class="num">勝率 91%</td></tr>
+    <tr><td>fp16 モデル 対 元の fp32 モデル（同じ探索、200 局）</td><td class="num">50.0%（サイズ 54%）</td></tr>
+    <tr><td>Leduc Hold'em での MCCFR の可搾取量</td><td class="num">2.374 → 0.058</td></tr>
+    <tr><td>ツリー並列 4 スレッド／ルート並列の速度向上</td><td class="num">3.4〜3.6 倍／4.4 倍</td></tr>
+    <tr><td>ResMLP 128×4 の推論（1 局面）</td><td class="num">約 19 µs</td></tr>
+    <tr><td>砲撃戦の 1 発目の命中：15° 刻み → サンプリング 128 候補</td><td class="num">9/40 → 39/40</td></tr>
+    <tr><td>レーン攻城戦：反応遅延 0.5 秒の探索 AI 対 遅延なしの手書きの方針</td><td class="num">20 戦 20 勝</td></tr>
+  </table></div>
+
+  <h2 id="next">次に読むもの</h2>
+  <div class="grid">
+    <a class="card" href="play.html"><h3>ブラウザで遊ぶ →</h3><p class="muted">五目並べ、コマンドバトル、ポーカーと、レーン攻城戦のリプレイ。</p></a>
+    <a class="card" href="tools.html"><h3>使い方 →</h3><p class="muted">CLI の各コマンドと、Unity への組み込みの手順。</p></a>
+    <a class="card" href="papers.html"><h3>論文サーベイ →</h3><p class="muted">コマンドバトル型のゲームの AI の最新の研究と、GameMind との関係。</p></a>
+  </div>
+  <p class="small muted">さらに詳しくは、リポジトリの<a href="https://github.com/kaichan1224/GameMind/blob/main/docs/guide/README.md">導入ガイド</a>、<a href="https://github.com/kaichan1224/GameMind/blob/main/docs/api/README.md">API リファレンス</a>、<a href="https://github.com/kaichan1224/GameMind/blob/main/docs/design/GameMind-design.html">設計書</a>、<a href="https://github.com/kaichan1224/GameMind/blob/main/docs/design/continuous-and-llm.md">連続的なゲームと LLM 連携の設計</a>を見てください。</p>
+</main>
+
+<footer class="site-footer">
+  <div class="inner">
+    <span>GameMind · MIT License © GameMind contributors</span>
+    <a href="https://github.com/kaichan1224/GameMind">GitHub</a>
+    <a href="https://github.com/kaichan1224/GameMind/blob/main/README.ja.md">README</a>
+    <a href="https://github.com/kaichan1224/GameMind/blob/main/CHANGELOG.md">変更履歴</a>
+  </div>
+</footer>
+</body>
+</html>
