@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ブラウザで遊ぶ — GameMind</title>
+<meta name="description" content="GameMind のサンプル（五目並べ・コマンドバトル・Leduc ポーカー）を Unity WebGL でブラウザから遊べます。レーン攻城戦の説明つきリプレイもあります。">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<nav class="site-nav" aria-label="サイト内">
+  <div class="inner">
+    <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">GameMind</a>
+    <ul>
+      <li><a href="index.html">解説</a></li>
+      <li><a href="play.html" aria-current="page">ブラウザで遊ぶ</a></li>
+      <li><a href="tools.html">使い方</a></li>
+      <li><a href="papers.html">論文サーベイ</a></li>
+      <li><a href="todo.html">課題</a></li>
+      <li><a href="https://github.com/kaichan1224/GameMind">GitHub ↗</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main>
+  <h1>ブラウザで遊ぶ</h1>
+  <p class="lead">GameMind の Unity サンプルを WebGL（IL2CPP）でそのまま動かしています。AI はあなたのブラウザの中で、1 フレームに数ミリ秒ずつ先を読みます。サーバーとの通信はありません。</p>
+
+  <h2 id="webgl" style="margin-top:28px">Unity のサンプル</h2>
+  <div class="tabs" role="group" aria-label="サンプルを選ぶ">
+    <button type="button" data-scene="Gomoku" aria-pressed="true">五目並べ 9×9</button>
+    <button type="button" data-scene="CommandBattle" aria-pressed="false">コマンドバトル</button>
+    <button type="button" data-scene="Poker" aria-pressed="false">Leduc ポーカー</button>
+  </div>
+  <div class="player" id="player">
+    <div class="placeholder" id="placeholder">
+      <div>
+        <p><b id="placeholder-title">五目並べ 9×9</b></p>
+        <p class="small">約 10 MB を読み込みます（2 回目からはブラウザのキャッシュを使います）。表示は英語です。</p>
+        <button type="button" class="btn primary" id="start">▶ 読み込んで遊ぶ</button>
+      </div>
+    </div>
+  </div>
+  <p class="small muted">画面の右下のボタンでもサンプルを切り替えられます。うまく表示されないときは <a id="open-direct" href="webgl/?scene=Gomoku">別のタブで開く</a>。PC のブラウザ（Chrome・Edge・Firefox・Safari）を推奨します。</p>
+
+  <div class="grid">
+    <div class="card" id="about-Gomoku">
+      <h3>五目並べ 9×9</h3>
+      <p>CPU で 15 分の自己対戦で学習したネット（491 KB の fp16 モデル）で打ちます。ヒントを押すと、AI がどこを読んでいるかのヒートマップと、その手を選んだ理由が出ます。</p>
+      <p class="small muted">見どころ：ニューラルネット＋MCTS、<code>.gmm</code> の推論照合、探索の説明。</p>
+    </div>
+    <div class="card" id="about-CommandBattle">
+      <h3>コマンドバトル</h3>
+      <p>3 対 3 のターン制バトルです。両者が同時に技を選び、相手の技構成は見えず、ダメージには乱数があります。AI は手の理由を説明し、あなたの手を予測し、「HP が少なかったら」という反実仮想も出します。</p>
+      <p class="small muted">見どころ：同時手番、隠し情報の決定化、チャンスノード、反実仮想。</p>
+    </div>
+    <div class="card" id="about-Poker">
+      <h3>Leduc ポーカー</h3>
+      <p>伏せ札のある小さなポーカーです。AI はあなたのカードを覗かず、ありうるカードを仮定して読みます。ヒントとチップの累計つき。</p>
+      <p class="small muted">見どころ：ISMCTS、MCCFR（可搾取量 2.374 → 0.058）。</p>
+    </div>
+  </div>
+
+  <h2 id="lanes">レーン攻城戦のリプレイ</h2>
+  <p>2 レーンのリアルタイムのカード対戦のサンプルです（ルール・カード・見た目はすべてオリジナル）。青が探索 AI（反応遅延 0.5 秒、判断ごとに 200 回の探索）、赤が遅延なしの手書きの方針です。再生しながら、各判断の候補の手と勝率、理由の文、相手の手札の推定を見られます。</p>
+  <p>このリプレイは CLI で作りました（<code>gamemind lanes --seed 7 --html replay.html</code>）。レーン攻城戦は .NET のサンプルで、Unity のシーンはまだありません。</p>
+  <p><button type="button" class="btn primary" id="lanes-start">▶ リプレイを開く</button> <a class="btn" href="lanes/replay.html">別のタブで開く</a></p>
+  <div id="lanes-slot"></div>
+
+  <h2 id="build">自分でビルドするには</h2>
+  <p>このページの WebGL は、パッケージの 3 つのサンプルに、デモ専用のメニュー（<code>demo/WebGL/Assets/Demo/DemoMenu.cs</code>）を足して 1 つにまとめたビルドです。GitHub Pages は <code>Content-Encoding</code> を付けられないので、gzip と JavaScript での展開（decompression fallback）にしています。</p>
+  <ol class="steps">
+    <li>Unity 6 で新しいプロジェクトを作り、<code>Packages/manifest.json</code> に <code>"com.gamemind.core": "file:&lt;リポジトリ&gt;/Packages/com.gamemind.core"</code> を加えます。</li>
+    <li><code>Packages/com.gamemind.core/Samples~/*</code> をプロジェクトの <code>Assets/Samples/GameMind/</code> に、<code>demo/WebGL/Assets</code> を <code>Assets</code> にコピーします。</li>
+    <li>次のコマンドでビルドします。
+<pre>GAMEMIND_DEMO_OUT=&lt;出力先&gt; Unity -batchmode -nographics -projectPath &lt;プロジェクト&gt; \
+  -executeMethod BuildDemo.WebGL -quit</pre></li>
+    <li>出力をこのサイトの <code>webgl/</code> に置きます（<code>tools/build_site.sh --webgl &lt;出力先&gt;</code>。手順はリポジトリの <code>site/README.md</code>）。</li>
+  </ol>
+  <p class="small muted">URL の <code>?scene=Gomoku|CommandBattle|Poker</code> で最初に開くサンプルを選べます。以前のアドレス（<code>/GameMind/?scene=…</code>）は自動でここの WebGL に転送されます。</p>
+</main>
+
+<footer class="site-footer">
+  <div class="inner">
+    <span>GameMind · MIT License © GameMind contributors</span>
+    <a href="https://github.com/kaichan1224/GameMind">GitHub</a>
+    <a href="https://github.com/kaichan1224/GameMind/tree/main/demo/WebGL">demo/WebGL</a>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var scenes = { Gomoku: "五目並べ 9×9", CommandBattle: "コマンドバトル", Poker: "Leduc ポーカー" };
+  var current = "Gomoku";
+  var m = /[?&]scene=(\w+)/.exec(location.search);
+  if (m && scenes[m[1]]) current = m[1];
+
+  var player = document.getElementById("player");
+  var buttons = document.querySelectorAll("[data-scene]");
+  var started = false;
+
+  function url(scene) { return "webgl/?scene=" + scene; }
+
+  function select(scene) {
+    current = scene;
+    for (var i = 0; i < buttons.length; i++) buttons[i].setAttribute("aria-pressed", String(buttons[i].dataset.scene === scene));
+    document.getElementById("placeholder-title").textContent = scenes[scene];
+    document.getElementById("open-direct").href = url(scene);
+    if (started) load();
+  }
+
+  function load() {
+    started = true;
+    // Unity の既定のテンプレートは 960×600 のキャンバス＋下の帯。幅に合わせて高さを決める
+    var frame = document.createElement("iframe");
+    frame.src = url(current);
+    frame.title = "GameMind のサンプル（Unity WebGL）：" + scenes[current];
+    frame.allow = "fullscreen; autoplay";
+    frame.setAttribute("allowfullscreen", "");
+    function fit() { frame.style.height = Math.round(Math.min(player.clientWidth, 980) * 660 / 980) + "px"; }
+    player.innerHTML = "";
+    player.appendChild(frame);
+    fit();
+    window.onresize = fit;
+  }
+
+  for (var i = 0; i < buttons.length; i++) buttons[i].addEventListener("click", function (e) { select(e.currentTarget.dataset.scene); });
+  document.getElementById("start").addEventListener("click", load);
+  select(current);
+  if (m) load();
+
+  document.getElementById("lanes-start").addEventListener("click", function (e) {
+    var f = document.createElement("iframe");
+    f.className = "frame-lanes";
+    f.src = "lanes/replay.html";
+    f.title = "レーン攻城戦のリプレイ";
+    document.getElementById("lanes-slot").appendChild(f);
+    e.currentTarget.disabled = true;
+  });
+})();
+</script>
+</body>
+</html>
