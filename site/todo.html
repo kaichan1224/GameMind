@@ -74,19 +74,19 @@
   <h2 id="list">課題の一覧</h2>
   <p>効果は「プレイヤーに見せる説明がよくなるか」と「誤った説明を防げるか」で、工数は既存の構造への影響で見積もりました。</p>
   <div class="table-wrap"><table>
-    <tr><th>#</th><th>課題</th><th>優先度</th><th>工数</th><th>層</th></tr>
-    <tr><td>1</td><td><a href="#t1">LLM の解説を事実と照合する</a></td><td><span class="tag">高</span></td><td>小</td><td>Llm</td></tr>
-    <tr><td>2</td><td><a href="#t2">比べる手を指定できる説明（「なぜ私の手ではないのか」）</a></td><td><span class="tag">高</span></td><td>中</td><td>Explainability・Search</td></tr>
-    <tr><td>3</td><td><a href="#t3">説明の確からしさ（誤差の幅）を出す</a></td><td><span class="tag">高</span></td><td>中</td><td>Search・Explainability</td></tr>
-    <tr><td>4</td><td><a href="#t4">隠し情報の「前提」を説明する</a></td><td><span class="tag">高</span></td><td>中</td><td>Explainability</td></tr>
-    <tr><td>5</td><td><a href="#t5">運（リスク）を説明する</a></td><td><span class="tag warm">中</span></td><td>中</td><td>Search・Explainability</td></tr>
-    <tr><td>6</td><td><a href="#t6">ゲームの概念による説明（概念プローブ）</a></td><td><span class="tag warm">中</span></td><td>大</td><td>Explainability・Training</td></tr>
-    <tr><td>7</td><td><a href="#t7">寄与の健全性チェック</a></td><td><span class="tag warm">中</span></td><td>小</td><td>Explainability</td></tr>
-    <tr><td>8</td><td><a href="#t8">Attention Rollout の位置づけを見直す</a></td><td><span class="tag warm">中</span></td><td>小〜中</td><td>Explainability・文書</td></tr>
-    <tr><td>9</td><td><a href="#t9">説明の質を測る仕組み</a></td><td><span class="tag warm">中</span></td><td>中</td><td>テスト・CLI</td></tr>
-    <tr><td>10</td><td><a href="#t10">質問に答える対話型の説明</a></td><td>低</td><td>大</td><td>Llm</td></tr>
-    <tr><td>11</td><td><a href="#t11">CLI から寄与を出す・M5 の残り</a></td><td>低</td><td>小</td><td>CLI</td></tr>
-    <tr><td>12</td><td><a href="#t12">ネットの内部の読み（研究）</a></td><td>低</td><td>大</td><td>研究</td></tr>
+    <tr><th>#</th><th>課題</th><th>優先度</th><th>工数</th><th>層</th><th>状況</th></tr>
+    <tr><td>1</td><td><a href="#t1">LLM の解説を事実と照合する</a></td><td><span class="tag">高</span></td><td>小</td><td>Llm</td><td><span class="tag">対応済み</span></td></tr>
+    <tr><td>2</td><td><a href="#t2">比べる手を指定できる説明（「なぜ私の手ではないのか」）</a></td><td><span class="tag">高</span></td><td>中</td><td>Explainability・Search</td><td><span class="tag">対応済み</span></td></tr>
+    <tr><td>3</td><td><a href="#t3">説明の確からしさ（誤差の幅）を出す</a></td><td><span class="tag">高</span></td><td>中</td><td>Search・Explainability</td><td><span class="tag">対応済み</span></td></tr>
+    <tr><td>4</td><td><a href="#t4">隠し情報の「前提」を説明する</a></td><td><span class="tag">高</span></td><td>中</td><td>Explainability</td><td><span class="tag">対応済み</span></td></tr>
+    <tr><td>5</td><td><a href="#t5">運（リスク）を説明する</a></td><td><span class="tag warm">中</span></td><td>中</td><td>Search・Explainability</td><td>未着手</td></tr>
+    <tr><td>6</td><td><a href="#t6">ゲームの概念による説明（概念プローブ）</a></td><td><span class="tag warm">中</span></td><td>大</td><td>Explainability・Training</td><td>未着手</td></tr>
+    <tr><td>7</td><td><a href="#t7">寄与の健全性チェック</a></td><td><span class="tag warm">中</span></td><td>小</td><td>Explainability</td><td>未着手</td></tr>
+    <tr><td>8</td><td><a href="#t8">Attention Rollout の位置づけを見直す</a></td><td><span class="tag warm">中</span></td><td>小〜中</td><td>Explainability・文書</td><td>未着手</td></tr>
+    <tr><td>9</td><td><a href="#t9">説明の質を測る仕組み</a></td><td><span class="tag warm">中</span></td><td>中</td><td>テスト・CLI</td><td>未着手</td></tr>
+    <tr><td>10</td><td><a href="#t10">質問に答える対話型の説明</a></td><td>低</td><td>大</td><td>Llm</td><td>未着手</td></tr>
+    <tr><td>11</td><td><a href="#t11">CLI から寄与を出す・M5 の残り</a></td><td>低</td><td>小</td><td>CLI</td><td>未着手</td></tr>
+    <tr><td>12</td><td><a href="#t12">ネットの内部の読み（研究）</a></td><td>低</td><td>大</td><td>研究</td><td>未着手</td></tr>
   </table></div>
 
   <h2 id="p1">優先度 高</h2>
@@ -108,6 +108,8 @@
       </dd>
       <dt>完了の目安</dt>
       <dd>偽の LLM クライアントで、数値の改ざん・存在しない手・形勢の逆転をそれぞれ検出して定型文に戻るテスト。正しい応答は素通りすること。</dd>
+      <dt>対応</dt>
+      <dd><code>NarrationVerifier</code>（Llm 層）を追加し、<code>LlmNarrator</code> で既定で有効にしました。応答に出てくる数値（全角も含む）がすべて事実の JSON・局面の補足・ゲームの説明にあるか（±0.5 の丸めと、負の変化を「下がる」と書く場合は許す）、選んだ手の名前が書かれているかを確かめます。不合格なら理由と前回の出力を添えて 1 回だけ書き直させ（<code>MaxCorrections</code>）、それでも駄目なら定型文に戻ります。結果は <code>LastCheck</code> に残ります。手の取り違え（事実にある数値を別の手に結びつける誤り）と形勢の語の逆転は、まだ検出できません。構造化出力で参照した事実の id を返させる案も未対応です。</dd>
       <dt>根拠</dt>
       <dd><a href="https://arxiv.org/abs/2608.04240">Hallucinations on the Board</a>、<a href="https://arxiv.org/abs/2609.22245">Do Chess Explanations Reflect Model Decisions?</a>、<a href="https://arxiv.org/abs/2604.20043">TriEx</a>、<a href="https://arxiv.org/abs/2505.00610">Combining LLMs with Logic-Based Framework to Explain MCTS</a></dd>
     </dl>
@@ -130,6 +132,8 @@
       </dd>
       <dt>完了の目安</dt>
       <dd>三目並べで負ける手を foil にすると反論の手順が勝ち筋になる、コマンドバトルで交代を foil にした説明が日英で出る、元の探索結果を変えない、のテスト。</dd>
+      <dt>対応</dt>
+      <dd><code>ContrastiveExplainer.Explain(result, foil)</code> が、比べる手と選んだ手の勝率差・誤差幅と、主な理由（<code>FoilReason</code>：指せない・選んだ手で勝ちが確定・読み切ると負け・ほとんど読まれていない・誤差の範囲・勝率が低い・読みが浅い）を返します。<code>Counterfactual.WhyNot(state, player, foil)</code> は比べる手を実際に指した局面を探索し直し、相手の最善の応手と想定進行、その後の推定勝率を加えます。日英の定型文は「左下にはOの右が有力な応手で、そのあとの推定勝率は 0% です」のようになります。訪問の少ない手だけを根にした追加探索は未対応で、その場合は「ほとんど読まれていない」と正直に返します。</dd>
       <dt>根拠</dt>
       <dd><a href="https://arxiv.org/abs/1706.07269">Explanation in Artificial Intelligence: Insights from the Social Sciences</a>、<a href="https://arxiv.org/abs/2211.07719">(When) Are Contrastive Explanations of Reinforcement Learning Helpful?</a>、<a href="https://arxiv.org/abs/2605.16524">Toward Template-Free Explainability for Monte Carlo Tree Search</a></dd>
     </dl>
@@ -152,6 +156,8 @@
       </dd>
       <dt>完了の目安</dt>
       <dd>探索回数を 50 と 5,000 で比べ、少ないほうだけ「互角」「参考値」と出るテスト。探索のベンチマークで劣化が 2% 未満。</dd>
+      <dt>対応</dt>
+      <dd>探索にはもともと LCB 用の価値の二乗和があったので、ホットパスは変えずに <code>ActionStats.ValueStdError</code>・<code>WinRateStdError</code> として出すようにしました（ルート並列でも合算します。ツリー並列は NaN）。<code>Explanation.RunnerUpGapMargin</code>（既定 1.96 × 2 手の標準誤差の合成）と <code>RunnerUpWithinNoise</code> を足し、次点との差が誤差の範囲なら「…pt 高い見込みですが、この差は探索の誤差（±…pt）の範囲内です」と書きます。LLM に渡す事実にも <code>gap_margin_points</code>・<code>gap_within_search_noise</code> を入れました。MCTS のシミュレーションは独立ではないので、標準誤差は目安です。</dd>
       <dt>根拠</dt>
       <dd><a href="https://arxiv.org/abs/2605.16524">Toward Template-Free Explainability for Monte Carlo Tree Search</a>（木に十分な証拠があるかを確かめ、足りなければ追加で読む）、<a href="https://arxiv.org/abs/2501.14035">Human-Alignment Influences the Utility of AI-assisted Decision Making</a>（AI の確信度の示し方が支援の役立ち方を左右する）</dd>
     </dl>
@@ -174,6 +180,8 @@
       </dd>
       <dt>完了の目安</dt>
       <dd>コマンドバトルとポーカーで、信念の上位の仮説と「前提に左右される度合い」が説明文に出る。<code>LaneExplainer</code> の手札の推定をこの仕組みで置き換えられる。</dd>
+      <dt>対応</dt>
+      <dd><code>WorldSampling</code> を追加しました。見えない情報を信念モデル（なければ <code>Determinize</code>）で何通りかサンプリングし、それぞれを「すべて見えている」として探索し直して、選んだ手が最善だった割合（<code>ChosenBestShare</code>）、各手が最善だった世界の数、勝率の幅、最も裏目に出る仮定を返します。カード当ての例では「見えない情報を 16 通りに仮定して読み直すと、降りるが最善だったのは 0 通り（0%）でした。…見えない情報が分からないことを踏まえて選んだ手です」と出ます。信念の上位の仮説を言葉にする <code>IBeliefSummary</code> と、<code>LaneExplainer</code> の置き換えは未対応です。</dd>
       <dt>根拠</dt>
       <dd><a href="https://arxiv.org/abs/2604.20043">TriEx</a>（自分の判断・相手についての信念・第三者による監査の 3 つの視点）、<a href="https://doi.org/10.1109/TCIAIG.2012.2200894">Information Set MCTS</a></dd>
     </dl>

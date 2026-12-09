@@ -36,6 +36,13 @@ namespace GameMind.Explainability
     {
         public ActionInsight(TAction action, int visits, float visitShare, float winRate, float prior, int priorRank,
             float improvedPolicy, ProofStatus proof, float winRateGap)
+            : this(action, visits, visitShare, winRate, prior, priorRank, improvedPolicy, proof, winRateGap, float.NaN)
+        {
+        }
+
+        /// <summary>標準誤差つきで作る（winRateStdError は推定勝率の標準誤差、求められなければ NaN）。</summary>
+        public ActionInsight(TAction action, int visits, float visitShare, float winRate, float prior, int priorRank,
+            float improvedPolicy, ProofStatus proof, float winRateGap, float winRateStdError)
         {
             Action = action;
             Visits = visits;
@@ -46,6 +53,7 @@ namespace GameMind.Explainability
             ImprovedPolicy = improvedPolicy;
             Proof = proof;
             WinRateGap = winRateGap;
+            WinRateStdError = winRateStdError;
         }
 
         /// <summary>行動。</summary>
@@ -74,6 +82,9 @@ namespace GameMind.Explainability
 
         /// <summary>選ばれた手との推定勝率の差（選ばれた手 − この手、[−1, 1]）。選ばれた手自身は 0。</summary>
         public float WinRateGap { get; }
+
+        /// <summary>推定勝率の標準誤差（訪問が 2 回未満・探索が求めていなければ NaN）。目安の値。</summary>
+        public float WinRateStdError { get; }
 
         /// <summary>探索されたか（未訪問の手の勝率は推定値ではない）。</summary>
         public bool WasSearched => Visits > 0;
@@ -158,6 +169,17 @@ namespace GameMind.Explainability
 
         /// <summary>次点の手（選ばれた手以外で訪問回数が最も多い、探索された手）。</summary>
         public ActionInsight<TAction> RunnerUp { get; internal set; }
+
+        /// <summary>
+        /// 次点との勝率差の誤差幅（<see cref="ExplainerOptions.ConfidenceZ"/> × 2 手の標準誤差の合成。求められなければ NaN）。
+        /// </summary>
+        public float RunnerUpGapMargin { get; internal set; }
+
+        /// <summary>
+        /// 次点との勝率差が誤差幅の内側にあるか（「どちらがよいかは探索の誤差の範囲」）。
+        /// 証明済みの手や、誤差幅が求められないときは false。
+        /// </summary>
+        public bool RunnerUpWithinNoise { get; internal set; }
 
         /// <summary>選ばれた手以外の主な候補（訪問回数の多い順、最大 <see cref="ExplainerOptions.MaxAlternatives"/> 件）。</summary>
         public IReadOnlyList<ActionInsight<TAction>> Alternatives { get; internal set; }
@@ -247,5 +269,19 @@ namespace GameMind.Explainability
 
         /// <summary>事前確率が一様とみなす幅（最大 − 最小がこれ未満なら直感の比較をしない）。</summary>
         public float UniformPriorTolerance { get; set; } = 1e-3f;
+
+        /// <summary>
+        /// 次点との差を「誤差の範囲」とみなす幅の係数（標準誤差の何倍か。既定 1.96 ≒ 95%）。0 以下なら判定しない。
+        /// </summary>
+        public float ConfidenceZ { get; set; } = 1.96f;
+
+        /// <summary>誤差幅が求められないとき「ほぼ同じ」とみなす勝率差（既定 0.005 = 0.5pt。文章化の NegligibleGap と同じ）。</summary>
+        public float NegligibleGap { get; set; } = 0.005f;
+
+        /// <summary>対比の説明で「ほとんど読まれていない」とみなす訪問回数の下限（既定 10）。</summary>
+        public int FoilMinVisits { get; set; } = 10;
+
+        /// <summary>対比の説明で「ほとんど読まれていない」とみなす訪問の割合の下限（既定 0.02）。</summary>
+        public float FoilMinVisitShare { get; set; } = 0.02f;
     }
 }

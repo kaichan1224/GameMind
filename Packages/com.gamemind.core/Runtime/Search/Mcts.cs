@@ -1267,7 +1267,7 @@ namespace GameMind
                 int e = start + i;
                 int v = edgeVisits[e];
                 list.Add(new ActionStats<TAction>(edgeAction[e], v, v > 0 ? edgeValueSum[e] / v : 0f, edgePrior[e], policy[i],
-                    simultaneous ? ProofStatus.Unknown : Proof(e, player)));
+                    simultaneous ? ProofStatus.Unknown : Proof(e, player), ActionStats<TAction>.StdError(edgeValueSum[e], edgeValueSq[e], v)));
             }
             list.Sort((a, b) =>
             {

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace GameMind
@@ -11,6 +12,12 @@ namespace GameMind
         }
 
         public ActionStats(TAction action, int visits, float meanValue, float prior, float improvedPolicy, ProofStatus proof)
+            : this(action, visits, meanValue, prior, improvedPolicy, proof, float.NaN)
+        {
+        }
+
+        /// <summary>標準誤差つきで作る（valueStdError は平均価値の標準誤差、求められなければ NaN）。</summary>
+        public ActionStats(TAction action, int visits, float meanValue, float prior, float improvedPolicy, ProofStatus proof, float valueStdError)
         {
             Action = action;
             Visits = visits;
@@ -18,6 +25,7 @@ namespace GameMind
             Prior = prior;
             ImprovedPolicy = improvedPolicy;
             Proof = proof;
+            ValueStdError = valueStdError;
         }
 
         public TAction Action { get; }
@@ -42,6 +50,24 @@ namespace GameMind
 
         /// <summary>価値を勝率 [0, 1] に換算した値。</summary>
         public float WinRate => (MeanValue + 1f) * 0.5f;
+
+        /// <summary>
+        /// <see cref="MeanValue"/> の標準誤差（シミュレーションごとの価値の標本標準偏差 ÷ √訪問回数）。
+        /// 訪問が 2 回未満か、探索が求めていなければ NaN。MCTS のシミュレーションは独立ではない（方策が途中で変わる）ので目安の値。
+        /// </summary>
+        public float ValueStdError { get; }
+
+        /// <summary><see cref="WinRate"/> の標準誤差（<see cref="ValueStdError"/> の半分。求められなければ NaN）。</summary>
+        public float WinRateStdError => ValueStdError * 0.5f;
+
+        /// <summary>value の和・2 乗の和・回数から標準誤差を求める（2 回未満なら NaN）。</summary>
+        public static float StdError(double sum, double sumSquares, int visits)
+        {
+            if (visits < 2) return float.NaN;
+            double mean = sum / visits;
+            double variance = Math.Max(0.0, sumSquares / visits - mean * mean) * visits / (visits - 1);
+            return (float)Math.Sqrt(variance / visits);
+        }
 
         public override string ToString() => $"{Action}: visits={Visits}, value={MeanValue:F3}, prior={Prior:F3}, policy={ImprovedPolicy:F3}" + (Proof != ProofStatus.Unknown ? $", {Proof}" : "");
     }

@@ -166,6 +166,50 @@ namespace GameMind.Explainability
         }
 
         /// <summary>
+        /// 「なぜ foil ではないのか」を、探索し直して答える：元の局面を探索して対比の説明を作り、さらに foil を実際に指した局面を探索して、
+        /// 相手の最善の応手から始まる想定進行（反駁の手順）と、その局面の推定勝率を加える。
+        /// <para>
+        /// foil を指せるのは、ルートで player だけが行動する局面に限る（同時手番では相手の手を決められないので反駁の手順を作らない）。
+        /// foil を指すときの乱数は seed から作る（チャンスのあるゲームでは、ありうる結果の 1 つ）。探索は 2 回。
+        /// 応手は応じるプレイヤーの視点で探索する。見えない情報のあるゲームでは、そのプレイヤー自身の隠し情報（player からは見えない）を使った読みになる。
+        /// </para>
+        /// </summary>
+        public ContrastiveExplanation<TAction> WhyNot(TState state, int player, TAction foil, ulong seed = 0, ExplainerOptions options = null)
+        {
+            var original = search(state, player, seed);
+            if (!original.HasAction) throw new ArgumentException("the player does not act in this state.", nameof(player));
+            var c = ContrastiveExplainer.Explain(original, foil, options);
+            if (!c.FoilIsLegal || c.Reason == FoilReason.SameAction) return c;
+            var active = new ActionBuffer<int>(4);
+            rules.GetActivePlayers(state, active);
+            if (active.Count != 1 || active[0] != player) return c;
+            var copy = rules.Clone(state);
+            var joint = new TAction[] { foil };
+            rules.Step(copy, joint, new Xoshiro256(seed ^ 0x9E3779B97F4A7C15UL));
+            if (rules.IsTerminal(copy))
+            {
+                var returns = new float[rules.PlayerCount];
+                rules.GetReturns(copy, returns);
+                c.Refutation = Array.Empty<PvStep<TAction>>();
+                c.WinRateAfterFoil = (returns[player] + 1f) * 0.5f;
+                return c;
+            }
+            // 応手は、応じるプレイヤーの視点で探索した最善手（証明済みの勝ちを優先する最終手の選び方を使う）
+            active.Clear();
+            rules.GetActivePlayers(copy, active);
+            int replier = active.Count == 1 ? active[0] : player;
+            var after = search(copy, replier, seed);
+            c.AfterFoil = after;
+            var pv = after.PrincipalVariation ?? (IReadOnlyList<PvStep<TAction>>)Array.Empty<PvStep<TAction>>();
+            if (after.HasAction && (pv.Count == 0 || !EqualityComparer<TAction>.Default.Equals(pv[0].Action, after.BestAction) || pv[0].Player != replier))
+                pv = new[] { new PvStep<TAction>(replier, after.BestAction, 0) };
+            c.Refutation = pv;
+            float[] values = after.IsProven && after.ProvenValues != null ? after.ProvenValues : after.RootValues;
+            c.WinRateAfterFoil = values != null && player < values.Length ? (values[player] + 1f) * 0.5f : float.NaN;
+            return c;
+        }
+
+        /// <summary>
         /// 境目探索：数値の項目（HP・距離・所持金など）を from から to へ動かしたとき、最善手が変わる境目の値を二分探索で見つける。
         /// バランス調整の「この値がいくつ以下なら AI は回復を選ぶか」のような問いに答える。
         /// <para>

@@ -69,13 +69,30 @@ namespace GameMind.Llm
         {
             if (explanation == null) throw new ArgumentNullException(nameof(explanation));
             var request = BuildRequest(explanation, counterfactuals, situation);
+            LastCheck = null;
             try
             {
-                var r = await client.CompleteAsync(request, cancellationToken).ConfigureAwait(false);
-                if (r.IsIncomplete || r.Text.Trim().Length == 0) throw new LlmException("incomplete response (" + r.StopReason + ")");
-                LastUsedFallback = false;
-                LastError = null;
-                return r.Text.Trim();
+                var facts = Verifier != null ? BuildFacts(explanation, counterfactuals) : null;
+                for (int attempt = 0; ; attempt++)
+                {
+                    var r = await client.CompleteAsync(request, cancellationToken).ConfigureAwait(false);
+                    if (r.IsIncomplete || r.Text.Trim().Length == 0) throw new LlmException("incomplete response (" + r.StopReason + ")");
+                    string text = r.Text.Trim();
+                    if (Verifier != null)
+                    {
+                        LastCheck = Verifier.Verify(text, facts, situation, GameDescription, Style);
+                        if (!LastCheck.IsValid)
+                        {
+                            // 事実と合わない解説は見せない。直させるのは MaxCorrections 回まで
+                            if (attempt >= MaxCorrections) throw new LlmException("narration does not match the facts: " + LastCheck.Summary);
+                            request = CorrectionRequest(request, text, LastCheck);
+                            continue;
+                        }
+                    }
+                    LastUsedFallback = false;
+                    LastError = null;
+                    return text;
+                }
             }
             catch (OperationCanceledException)
             {
@@ -91,6 +108,31 @@ namespace GameMind.Llm
             }
         }
 
+        /// <summary>
+        /// 解説を事実と照合する検査器（既定で有効）。不合格なら <see cref="MaxCorrections"/> 回まで直させ、それでも駄目なら定型文に戻す。
+        /// null にすると照合しない。
+        /// </summary>
+        public NarrationVerifier Verifier { get; set; } = new NarrationVerifier();
+
+        /// <summary>照合に落ちた解説を LLM に直させる回数の上限（既定 1。0 なら直させずに定型文へ）。</summary>
+        public int MaxCorrections { get; set; } = 1;
+
+        /// <summary>直前の呼び出しの最後の照合結果（照合しなかったら null）。</summary>
+        public NarrationCheck LastCheck { get; private set; }
+
+        private static LlmRequest CorrectionRequest(LlmRequest previous, string text, NarrationCheck check)
+        {
+            var user = new StringBuilder(previous.User);
+            user.Append("\n前回の出力:\n").Append(text).Append('\n');
+            user.Append("前回の出力には事実と合わない点がありました：").Append(check.Summary).Append("。\n");
+            user.Append("探索の事実にある数値と手だけを使って書き直してください。\n");
+            return new LlmRequest
+            {
+                Model = previous.Model, System = previous.System, User = user.ToString(), MaxTokens = previous.MaxTokens,
+                JsonSchema = previous.JsonSchema, Purpose = previous.Purpose,
+            };
+        }
+
         /// <summary>送る要求を組み立てる（送らない。プロンプトの確認・テスト用）。</summary>
         public LlmRequest BuildRequest(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals = null, string situation = null)
         {
@@ -101,6 +143,7 @@ namespace GameMind.Llm
             system.Append("- JSON にある事実と数値だけを使う。JSON にない数値・手・事情を作らない。\n");
             system.Append("- 勝率は百分率（整数）で、JSON の値を丸めて引用する。\n");
             system.Append("- 「なぜその手か」を、次点との差・想定進行・相手の予測・反実仮想のうち重要なものから説明する。\n");
+            system.Append("- gap_within_search_noise が true なら、次点との差は探索の誤差の範囲で、はっきり優れているとは言わない。\n");
             system.Append("- 前置きや見出しを付けず、解説の文章だけを出力する。\n");
             if (GameDescription.Length > 0) system.Append("\nゲームの説明:\n").Append(GameDescription).Append('\n');
 
@@ -130,6 +173,11 @@ namespace GameMind.Llm
                 {
                     var r = Insight(e.RunnerUp, p);
                     r.Set("win_rate_gap_points", Math.Round(e.RunnerUp.WinRateGap * 100.0, 1));
+                    if (!float.IsNaN(e.RunnerUpGapMargin))
+                    {
+                        r.Set("gap_margin_points", Math.Round(e.RunnerUpGapMargin * 100.0, 1));
+                        r.Set("gap_within_search_noise", e.RunnerUpWithinNoise);
+                    }
                     o.Set("runner_up", r);
                 }
                 if (e.Alternatives != null && e.Alternatives.Count > 0)
