@@ -199,9 +199,12 @@ namespace GameMind.Samples.CommandBattle
             }
         }
 
-        public void Step(BattleState s, ReadOnlySpan<int> jointAction, IRng rng) => Resolve(s, jointAction, rng, -1);
+        public void Step(BattleState s, ReadOnlySpan<int> jointAction, IRng rng) => Resolve(s, jointAction, rng, -1, null);
 
-        public void StepWithOutcome(BattleState s, ReadOnlySpan<int> jointAction, int outcomeKey, IRng rng) => Resolve(s, jointAction, rng, outcomeKey);
+        /// <summary>1 ターン進め、起きたことを順に log へ知らせる（画面の演出・実況用。探索では使わない）。</summary>
+        public void Step(BattleState s, ReadOnlySpan<int> jointAction, IRng rng, IBattleLog log) => Resolve(s, jointAction, rng, -1, log);
+
+        public void StepWithOutcome(BattleState s, ReadOnlySpan<int> jointAction, int outcomeKey, IRng rng) => Resolve(s, jointAction, rng, outcomeKey, null);
 
         /// <summary>結果のグループ（外れ・弱・強）の番号。</summary>
         public const int OutcomeMiss = GroupMiss, OutcomeLow = GroupLow, OutcomeHigh = GroupHigh;
@@ -247,7 +250,7 @@ namespace GameMind.Samples.CommandBattle
             p[GroupHigh] = move.Accuracy * 0.5f;
         }
 
-        private static void Resolve(BattleState s, ReadOnlySpan<int> joint, IRng rng, int outcomeKey)
+        private static void Resolve(BattleState s, ReadOnlySpan<int> joint, IRng rng, int outcomeKey, IBattleLog log)
         {
             // 倒れたユニットの交代だけの局面
             if (s.MustSwitch[0] || s.MustSwitch[1])
@@ -258,6 +261,7 @@ namespace GameMind.Samples.CommandBattle
                     if (!s.MustSwitch[side]) continue;
                     int a = joint[k++];
                     if (a < SwitchBase) throw new InvalidOperationException("Only switching is allowed after a faint.");
+                    log?.Switched(side, s.Active[side], a - SwitchBase);
                     s.Active[side] = a - SwitchBase;
                     s.MustSwitch[side] = false;
                 }
@@ -270,7 +274,9 @@ namespace GameMind.Samples.CommandBattle
             // 1. 交代は技より先
             for (int side = 0; side < 2; side++)
             {
-                if (joint[side] >= SwitchBase) s.Active[side] = joint[side] - SwitchBase;
+                if (joint[side] < SwitchBase) continue;
+                log?.Switched(side, s.Active[side], joint[side] - SwitchBase);
+                s.Active[side] = joint[side] - SwitchBase;
             }
 
             // 2. 技：優先度 → 素早さ（同速は乱数）
@@ -290,13 +296,14 @@ namespace GameMind.Samples.CommandBattle
                 int user = s.ActiveUnit(side);
                 if (s.Hp[user] <= 0) continue; // 先に倒された
                 int group = outcomeKey < 0 ? -1 : (side == 0 ? outcomeKey % 3 : outcomeKey / 3);
-                UseMove(s, side, action, rng, group);
+                UseMove(s, side, action, rng, group, log);
             }
 
             // 3. 倒れたユニットの処理
             for (int side = 0; side < 2; side++)
             {
                 if (s.Hp[s.ActiveUnit(side)] > 0) continue;
+                log?.Fainted(s.ActiveUnit(side));
                 bool anyAlive = false;
                 for (int m = 0; m < BattleState.TeamSize; m++) anyAlive |= s.Hp[s.Unit(side, m)] > 0;
                 if (anyAlive) s.MustSwitch[side] = true;
@@ -317,27 +324,39 @@ namespace GameMind.Samples.CommandBattle
             return BattleData.Moves[s.Moves[s.ActiveUnit(side) * BattleState.MoveSlots + action]].Priority;
         }
 
-        private static void UseMove(BattleState s, int side, int slot, IRng rng, int group)
+        private static void UseMove(BattleState s, int side, int slot, IRng rng, int group, IBattleLog log)
         {
             int user = s.ActiveUnit(side);
             int target = s.ActiveUnit(1 - side);
             s.Revealed[user] |= (byte)(1 << slot);
-            var move = BattleData.Moves[s.Moves[user * BattleState.MoveSlots + slot]];
+            int moveId = s.Moves[user * BattleState.MoveSlots + slot];
+            var move = BattleData.Moves[moveId];
             var us = s.SpeciesOf(user);
+            log?.UsedMove(side, user, moveId);
             if (move.Kind == MoveKind.Heal)
             {
+                int before = s.Hp[user];
                 s.Hp[user] = Math.Min(us.Hp, s.Hp[user] + us.Hp * move.Power / 100);
+                log?.Healed(side, user, s.Hp[user] - before);
                 return;
             }
             float roll;
             if (group < 0)
             {
-                if (rng.NextFloat() >= move.Accuracy) return; // 外れ
+                if (rng.NextFloat() >= move.Accuracy)
+                {
+                    log?.Missed(side, user, moveId); // 外れ
+                    return;
+                }
                 roll = 0.85f + 0.15f * rng.NextFloat();
             }
             else
             {
-                if (group == GroupMiss) return;
+                if (group == GroupMiss)
+                {
+                    log?.Missed(side, user, moveId);
+                    return;
+                }
                 roll = group == GroupLow ? 0.85f + 0.075f * rng.NextFloat() : 0.925f + 0.075f * rng.NextFloat();
             }
             var ts = s.SpeciesOf(target);
@@ -345,6 +364,7 @@ namespace GameMind.Samples.CommandBattle
             if (move.Element == us.Element) mult *= 1.2f; // 同じ属性の技は少し強い
             int damage = Math.Max(1, (int)(move.Power * 0.5f * us.Attack / ts.Defense * mult * roll));
             s.Hp[target] = Math.Max(0, s.Hp[target] - damage);
+            log?.Damaged(side, target, damage, BattleData.Effectiveness(move.Element, ts.Element), s.Hp[target]);
         }
 
         public bool IsTerminal(BattleState s) => s.Winner >= 0;
@@ -409,6 +429,31 @@ namespace GameMind.Samples.CommandBattle
             }
             return false;
         }
+    }
+
+    /// <summary>
+    /// 1 ターンの中で起きたことを、起きた順に受け取る（<see cref="BattleRules.Step(BattleState, ReadOnlySpan{int}, IRng, IBattleLog)"/>）。
+    /// 画面の演出や実況の文章に使う。side は行動した陣営、unit はユニットの番号（0〜5）。
+    /// </summary>
+    public interface IBattleLog
+    {
+        /// <summary>陣営 side が、陣営内の番号 from から to へ交代した。</summary>
+        void Switched(int side, int from, int to);
+
+        /// <summary>陣営 side のユニット unit が技 moveId を使った。</summary>
+        void UsedMove(int side, int unit, int moveId);
+
+        /// <summary>技が外れた。</summary>
+        void Missed(int side, int unit, int moveId);
+
+        /// <summary>陣営 side の攻撃で、ユニット target に amount のダメージ（effectiveness は相性の倍率、hpAfter は残り HP）。</summary>
+        void Damaged(int side, int target, int amount, float effectiveness, int hpAfter);
+
+        /// <summary>ユニット unit が amount 回復した。</summary>
+        void Healed(int side, int unit, int amount);
+
+        /// <summary>ユニット unit が倒れた。</summary>
+        void Fainted(int unit);
     }
 
     /// <summary>

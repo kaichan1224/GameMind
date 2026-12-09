@@ -32,8 +32,13 @@
     },
     {
       "displayName": "Command Battle",
-      "description": "A 3-vs-3 simultaneous-move battle with hidden teams. The AI explains its choice, predicts yours and runs counterfactuals.",
+      "description": "A 3-vs-3 simultaneous-move battle with hidden teams, a framed message window and move animations, and a model trained by self-play. The AI explains its choice, predicts yours and runs counterfactuals (Japanese UI).",
       "path": "Samples~/CommandBattle"
+    },
+    {
+      "displayName": "Lane Siege",
+      "description": "A real-time two-lane card battle against an AI that searches every tick with a distilled tiny network. Shows candidate moves, win rates, hand reading and what-if comparisons while you play (Japanese UI).",
+      "path": "Samples~/Lanes"
     },
     {
       "displayName": "Leduc Poker",
