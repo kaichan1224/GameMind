@@ -8,6 +8,7 @@ https://kaichan1224.github.io/GameMind/ のソースです。静的な HTML と 
 | `play.html` | ブラウザで遊ぶ（Unity WebGL のサンプルと、レーン攻城戦のリプレイ） |
 | `tools.html` | 使い方（CLI `gamemind` の各コマンドと Unity での手順） |
 | `papers.html` | 論文サーベイ（コマンドバトルの AI） |
+| `todo.html` | 課題（説明可能 AI の論文を踏まえた改善の候補） |
 | `assets/site.css` | 共通のスタイル（ライト・ダーク） |
 
 ## 公開の構成
@@ -15,7 +16,7 @@ https://kaichan1224.github.io/GameMind/ のソースです。静的な HTML と 
 GitHub Pages は `gh-pages` ブランチの直下を公開します（Settings → Pages の source）。`gh-pages` には次を置きます。
 
 ```
-index.html play.html tools.html papers.html assets/   ← このフォルダ
+index.html play.html tools.html papers.html todo.html assets/   ← このフォルダ
 assets/logo.svg                                       ← docs/assets/logo.svg
 lanes/replay.html                                     ← gamemind lanes --seed 7 --html で生成
 webgl/                                                ← Unity WebGL のビルド（demo/WebGL の手順）
@@ -45,7 +46,7 @@ WebGL のビルドの作り方は [`demo/WebGL/README.md`](../demo/WebGL/README.
 
 ## 書くときの決まり
 
-- 日本語。4 ページの上部のナビゲーションは同じものを各ページに書いています（ページを足したら全ページを直す）。
+- 日本語。各ページの上部のナビゲーションは同じものを各ページに書いています（ページを足したら全ページを直す）。
 - 使い方のページの CLI のオプションは、`dotnet/GameMind.Cli/` の各 `ICommand` の `Usage` を写したものです。CLI を変えたらこのページも直してください。
 - 既存の作品の名前・キャラクター・画像は使いません（論文の題名に出てくるものを除く）。
 - 論文のリンクは開けることを確かめたものだけを載せ、要約は自分の言葉で書きます。

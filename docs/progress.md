@@ -13,4 +13,4 @@ GameMind の実装記録の索引です。各マイルストーンの詳細は `
 | M6 | モデル書き出しと Unity 統合 | 完了（PR #5） | [M6.md](progress/M6.md) |
 | M7 | 0.1.0 リリース準備 | 完了（PR #6） | [M7.md](progress/M7.md) |
 | M8 | 連続的なゲームと Claude 連携 | 実装済み（未マージ） | [M8.md](progress/M8.md) |
-| — | GitHub Pages のサイト（解説・体験・使い方・論文サーベイ） | 実装済み（未公開） | [site.md](progress/site.md) |
+| — | GitHub Pages のサイト（解説・体験・使い方・論文サーベイ・課題） | 実装済み（未公開） | [site.md](progress/site.md) |
