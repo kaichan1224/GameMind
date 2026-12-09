@@ -102,6 +102,15 @@ namespace GameMind.Explainability
         /// <summary>この差（勝率の差の絶対値）未満は「ほぼ互角」とみなす。</summary>
         public float NegligibleGap { get; set; } = 0.005f;
 
+        /// <summary>
+        /// 乱数の結果（<see cref="ChanceOutcomeStats.Outcome"/>）の表示名（結果, プレイヤー → 名前。例：0 → 「外れ」）。null なら「結果 0」のような番号。
+        /// </summary>
+        public Func<int, int, string> OutcomeNamer { get; set; }
+
+        /// <summary>乱数の結果の表示名。</summary>
+        protected string OutcomeName(int outcome, int player, string fallbackPrefix) =>
+            OutcomeNamer != null ? OutcomeNamer(outcome, player) : fallbackPrefix + outcome.ToString(CultureInfo.InvariantCulture);
+
         /// <summary>想定進行を文章に含めるか。</summary>
         public bool IncludePrincipalVariation { get; set; } = true;
 
@@ -333,6 +342,20 @@ namespace GameMind.Explainability
 
         private static bool IsAsciiAlnum(char c) => (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 
+        private void AppendOutcomesJa(StringBuilder sb, ActionInsight<TAction> a, int player)
+        {
+            bool first = true;
+            for (int i = 0; i < a.Outcomes.Count; i++)
+            {
+                var o = a.Outcomes[i];
+                if (o.Visits <= 0) continue;
+                if (!first) sb.Append("、");
+                sb.Append(OutcomeName(o.Outcome, player, "結果 ")).Append("（").Append(Percent(o.Probability)).Append("%）なら");
+                sb.Append(first ? "勝率 " : " ").Append(Percent(o.WinRate)).Append("%");
+                first = false;
+            }
+        }
+
         private static bool IsKanaOrKanji(char c) => (c >= '\u3040' && c <= '\u30FF') || (c >= '\u3400' && c <= '\u9FFF');
 
         private string FormatCore(Explanation<TAction> e)
@@ -377,6 +400,13 @@ namespace GameMind.Explainability
                 {
                     sb.Append("ほかに有力な手はありませんでした。");
                 }
+            }
+
+            if (e.HasAction && e.BestIsRisky)
+            {
+                sb.Append("運の要素が大きい手です：");
+                AppendOutcomesJa(sb, e.Best, me);
+                sb.Append("。");
             }
 
             AppendAssessment(sb, e);
@@ -585,6 +615,19 @@ namespace GameMind.Explainability
                 {
                     Sentence(sb, "No other move was competitive.");
                 }
+            }
+
+            if (e.HasAction && e.BestIsRisky)
+            {
+                var parts = new StringBuilder();
+                for (int i = 0; i < e.Best.Outcomes.Count; i++)
+                {
+                    var o = e.Best.Outcomes[i];
+                    if (o.Visits <= 0) continue;
+                    if (parts.Length > 0) parts.Append(", ");
+                    parts.Append(OutcomeName(o.Outcome, me, "outcome ")).Append(" (").Append(Percent(o.Probability)).Append("%): ").Append(Percent(o.WinRate)).Append('%');
+                }
+                Sentence(sb, "This move depends heavily on luck. Estimated win rate by outcome: " + parts + ".");
             }
 
             if (e.IsProven)

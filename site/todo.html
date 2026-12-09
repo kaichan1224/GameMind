@@ -79,13 +79,13 @@
     <tr><td>2</td><td><a href="#t2">比べる手を指定できる説明（「なぜ私の手ではないのか」）</a></td><td><span class="tag">高</span></td><td>中</td><td>Explainability・Search</td><td><span class="tag">対応済み</span></td></tr>
     <tr><td>3</td><td><a href="#t3">説明の確からしさ（誤差の幅）を出す</a></td><td><span class="tag">高</span></td><td>中</td><td>Search・Explainability</td><td><span class="tag">対応済み</span></td></tr>
     <tr><td>4</td><td><a href="#t4">隠し情報の「前提」を説明する</a></td><td><span class="tag">高</span></td><td>中</td><td>Explainability</td><td><span class="tag">対応済み</span></td></tr>
-    <tr><td>5</td><td><a href="#t5">運（リスク）を説明する</a></td><td><span class="tag warm">中</span></td><td>中</td><td>Search・Explainability</td><td>未着手</td></tr>
+    <tr><td>5</td><td><a href="#t5">運（リスク）を説明する</a></td><td><span class="tag warm">中</span></td><td>中</td><td>Search・Explainability</td><td><span class="tag">対応済み</span></td></tr>
     <tr><td>6</td><td><a href="#t6">ゲームの概念による説明（概念プローブ）</a></td><td><span class="tag warm">中</span></td><td>大</td><td>Explainability・Training</td><td>未着手</td></tr>
-    <tr><td>7</td><td><a href="#t7">寄与の健全性チェック</a></td><td><span class="tag warm">中</span></td><td>小</td><td>Explainability</td><td>未着手</td></tr>
-    <tr><td>8</td><td><a href="#t8">Attention Rollout の位置づけを見直す</a></td><td><span class="tag warm">中</span></td><td>小〜中</td><td>Explainability・文書</td><td>未着手</td></tr>
-    <tr><td>9</td><td><a href="#t9">説明の質を測る仕組み</a></td><td><span class="tag warm">中</span></td><td>中</td><td>テスト・CLI</td><td>未着手</td></tr>
+    <tr><td>7</td><td><a href="#t7">寄与の健全性チェック</a></td><td><span class="tag warm">中</span></td><td>小</td><td>Explainability</td><td><span class="tag">対応済み</span></td></tr>
+    <tr><td>8</td><td><a href="#t8">Attention Rollout の位置づけを見直す</a></td><td><span class="tag warm">中</span></td><td>小〜中</td><td>Explainability・文書</td><td><span class="tag">対応済み</span></td></tr>
+    <tr><td>9</td><td><a href="#t9">説明の質を測る仕組み</a></td><td><span class="tag warm">中</span></td><td>中</td><td>テスト・CLI</td><td><span class="tag">対応済み</span></td></tr>
     <tr><td>10</td><td><a href="#t10">質問に答える対話型の説明</a></td><td>低</td><td>大</td><td>Llm</td><td>未着手</td></tr>
-    <tr><td>11</td><td><a href="#t11">CLI から寄与を出す・M5 の残り</a></td><td>低</td><td>小</td><td>CLI</td><td>未着手</td></tr>
+    <tr><td>11</td><td><a href="#t11">CLI から寄与を出す・M5 の残り</a></td><td>低</td><td>小</td><td>CLI</td><td><span class="tag warm">一部対応</span></td></tr>
     <tr><td>12</td><td><a href="#t12">ネットの内部の読み（研究）</a></td><td>低</td><td>大</td><td>研究</td><td>未着手</td></tr>
   </table></div>
 
@@ -200,6 +200,8 @@
       <dd>根の手ごとに、直後のチャンスの結果（<code>IChanceOutcomes</code> のグループ）別の勝率と確率を集めて <code>ActionInsight.Outcomes</code> に入れ、「命中（85%）なら勝率 80%、外れれば 15%」と書けるようにする。課題 3 の標準誤差と合わせて「ぶれの大きい手」を判定する。</dd>
       <dt>完了の目安</dt>
       <dd>コマンドバトルで命中率の低い大技を選んだ局面の説明に、結果別の勝率が出る。</dd>
+      <dt>対応</dt>
+      <dd>明示チャンスノード（<code>SearchConfig.UseChanceNodes</code>）を使う探索で、ルートの手ごとに直後の乱数の結果別の確率・訪問数・勝率（<code>ActionStats.Outcomes</code>）を集めるようにしました。探索のループは変えず、結果を作るときに 1 回だけ木を読みます。同時手番で結果の識別子が両者の結果を合わせたものなら、ルールに <code>IPlayerChanceOutcomes</code> を実装すると自分の技の結果でまとまります（コマンドバトルは実装済み）。結果による勝率の幅が 20pt 以上なら（<code>ExplainerOptions.RiskySpread</code>）、「運の要素が大きい手です：命中・弱（40%）なら勝率 70%、命中・強（40%）なら 71%、外れ（20%）なら 45%」のように書き、LLM に渡す事実にも入れます。</dd>
       <dt>根拠</dt>
       <dd><a href="https://arxiv.org/abs/2605.16524">Toward Template-Free Explainability for Monte Carlo Tree Search</a>（訪問数・価値に加えてリスクの情報を説明に使う）。ゲームの運の説明は論文が少なく、GameMind 独自の工夫になる。</dd>
     </dl>
@@ -245,6 +247,8 @@
       </dd>
       <dt>完了の目安</dt>
       <dd>学習済みの五目並べのネットで、IG がモデルのランダム化で大きく変わる（チェックに合格する）ことをテストで確認。</dd>
+      <dt>対応</dt>
+      <dd><code>AttributionChecks</code> を追加しました。<code>ModelRandomization</code>（出力側の層から順に重みをランダムにして寄与の順位相関を見る）、<code>Deletion</code>（寄与の大きい順に消した曲線の面積をランダムな順と比べる）、<code>BaselineAgreement</code>（基準点を変えた寄与の順位の一致）、<code>RankCorrelation</code> です。試すと、one-hot の盤面と全部 0 の基準点の IG は、空きマスの寄与がすべて 0 になるため順位が入力でほぼ決まり、モデルをランダムにしても相関 0.97 のままで<b>不合格</b>になりました。密な入力では 0.44 まで下がって合格します。ガイドに「基準点の選び方」の節を足しました。学習済みの五目並べのネットでの確認はまだです。</dd>
       <dt>根拠</dt>
       <dd><a href="https://arxiv.org/abs/1810.03292">Sanity Checks for Saliency Maps</a>、<a href="https://arxiv.org/abs/2512.11433">Back to the Baseline</a></dd>
     </dl>
@@ -265,6 +269,8 @@
           <li>余力があれば、注意を考慮した伝播法（AttnLRP）を自動微分の上に実装し、1 回の逆伝播でトークンの寄与を出す。</li>
         </ul>
       </dd>
+      <dt>対応</dt>
+      <dd><code>AttentionRollout</code> の XML コメントとガイドに「注意の流れの可視化であり、出力への寄与ではない」と明記し、寄与には IG か Shapley を勧めるようにしました。<code>AttributionChecks.RolloutAgreement</code> で IG（トークン単位）との順位相関を測れます。テストのネットでは相関が −0.37 で、両者が食い違うことを確かめました。AttnLRP は未対応です。</dd>
       <dt>根拠</dt>
       <dd><a href="https://arxiv.org/abs/1902.10186">Attention is not Explanation</a>、<a href="https://arxiv.org/abs/2402.05602">AttnLRP</a></dd>
     </dl>
@@ -284,6 +290,8 @@
           <li>「説明だけから AI の手を当てる」評価：説明文から行動を推定する簡単な分類器（または LLM）で当たる割合を測り、定型文と LLM の解説を比べる。</li>
         </ul>
       </dd>
+      <dt>対応</dt>
+      <dd><code>gamemind explain --audit</code> を追加しました。場面集の各局面で、定型文の数値と手の名前が探索の事実にあるか（課題 1 の照合器）、別のシードで同じ手を選ぶか、期待する手を選んだか、「判断を変えた」反実仮想が別のシードでも再現するか、を表にします。コマンドバトルでは照合 3/3・安定 3/3・意図 3/3 です。照合のために、LLM に渡す事実に各手の訪問回数と事前確率を足しました。「説明だけから AI の手を当てる」評価は未対応です。</dd>
       <dt>根拠</dt>
       <dd><a href="https://arxiv.org/abs/2608.04240">Hallucinations on the Board</a>（主張を分けてエンジンで確かめる）、<a href="https://arxiv.org/abs/2609.22245">Do Chess Explanations Reflect Model Decisions?</a>、<a href="https://arxiv.org/abs/2211.07719">(When) Are Contrastive Explanations of RL Helpful?</a></dd>
     </dl>
@@ -312,6 +320,8 @@
           <li>設計書 6 章のコード例を、ジェネリックなフォーマッタと <code>Counterfactual.Run</code> の引数に合わせる（M5 の残課題）。</li>
         </ul>
       </dd>
+      <dt>対応</dt>
+      <dd><code>gamemind explain --attribution ig|shapley</code>（<code>--baseline zero|uniform</code>）を追加しました。学習済みモデルの価値の出力への寄与を、エンコーダの形から作ったグループ（Spatial はマス、Tokens はトークン、Vector は特徴）ごとに出し、モデルのランダム化による健全性チェックの結果を添えます。設計書の説明のコード例を今の API（ジェネリックなフォーマッタ、<code>Counterfactual.Run</code>）に直しました。直感と読みのずれの閾値の見直しは、学習済みのネットが要るので未対応です。</dd>
     </dl>
   </article>
 

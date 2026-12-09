@@ -83,6 +83,7 @@ namespace GameMind.Explainability
                 float gap = bestIndex >= 0 && i != bestIndex ? bestWin - win : 0f;
                 all[i] = new ActionInsight<TAction>(s.Action, s.Visits, share, win, s.Prior, priorRank[i], s.ImprovedPolicy, s.Proof, gap,
                     s.Visits > 0 ? s.WinRateStdError : float.NaN);
+                if (s.Outcomes != null) all[i] = all[i].WithOutcomes(s.Outcomes, options.RiskMinProbability);
             }
             e.AllActions = all;
 
@@ -103,6 +104,7 @@ namespace GameMind.Explainability
             {
                 e.BestAction = stats[bestIndex].Action;
                 e.Best = all[bestIndex];
+                e.BestIsRisky = !float.IsNaN(e.Best.OutcomeSpread) && e.Best.OutcomeSpread >= options.RiskySpread;
                 var order = new int[n];
                 for (int i = 0; i < n; i++) order[i] = i;
                 Array.Sort(order, (a, b) =>

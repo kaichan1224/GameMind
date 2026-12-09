@@ -181,7 +181,10 @@ dotnet run --project GameMind.Cli -c Release -- --help</pre>
   --seed &lt;n&gt;                  探索の乱数（既定 1）
   --lang ja|en                出力の言語（既定 ja）
   --counterfactual true|false ゲームが用意した仮定（例：HP が半分）で再探索して決め手を探す（既定 true）
-  --json                      構造化データ（JSON）で出力する</pre>
+  --json                      構造化データ（JSON）で出力する
+  --audit                     場面集のすべての局面で説明の質を確かめる（定型文の照合・別シードでの安定・期待する手・反実仮想の再現）
+  --attribution ig|shapley    学習済みモデル（--model &lt;model.gmm&gt;）の価値の出力への入力の寄与を、マス・トークンごとに出す（健全性チェックつき）
+  --baseline zero|uniform     寄与の基準点（既定 zero。uniform は各マス・トークンのチャンネルを等確率にする）</pre>
   <p>例：三目並べで中央（4）と隅（0）に打った後の局面を説明させます。</p>
 <pre>$ gamemind explain --rules tictactoe --moves 4,0 --sims 800
 1を選びました。次点の3とはほぼ互角ですが、より多く読んで確かめたこちらを選びました。

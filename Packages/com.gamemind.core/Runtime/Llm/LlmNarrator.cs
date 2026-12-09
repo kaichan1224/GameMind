@@ -49,6 +49,9 @@ namespace GameMind.Llm
         /// <summary>出力の最大トークン数。</summary>
         public int MaxTokens { get; set; } = 600;
 
+        /// <summary>乱数の結果の表示名（結果, プレイヤー → 名前）。null なら結果別の勝率を事実に入れない。</summary>
+        public Func<int, int, string> OutcomeNamer { get; set; }
+
         /// <summary>LLM が失敗したときに使う定型文の書式。</summary>
         public IExplanationFormatter<TAction> Fallback { get; set; }
 
@@ -168,7 +171,20 @@ namespace GameMind.Llm
             if (e.IsProven) o.Set("proven_outcome", e.ProvenOutcome.ToString());
             if (e.HasAction)
             {
-                o.Set("chosen", Insight(e.Best, p));
+                var chosen = Insight(e.Best, p);
+                if (OutcomeNamer != null && e.Best.Outcomes != null)
+                {
+                    var outs = JsonValue.NewArray();
+                    foreach (var oc in e.Best.Outcomes)
+                    {
+                        if (oc.Visits <= 0) continue;
+                        outs.Add(JsonValue.NewObject().Set("outcome", OutcomeNamer(oc.Outcome, p))
+                            .Set("probability_percent", Pct(oc.Probability)).Set("win_rate_percent", Pct(oc.WinRate)));
+                    }
+                    chosen.Set("by_chance_outcome", outs);
+                    chosen.Set("depends_on_luck", e.BestIsRisky);
+                }
+                o.Set("chosen", chosen);
                 if (e.HasRunnerUp)
                 {
                     var r = Insight(e.RunnerUp, p);
@@ -233,8 +249,10 @@ namespace GameMind.Llm
             JsonValue.NewObject()
                 .Set("action", actionNamer.Name(a.Action, player))
                 .Set("win_rate_percent", Pct(a.WinRate))
+                .Set("visits", a.Visits)
                 .Set("visit_share_percent", Pct(a.VisitShare))
-                .Set("intuition_rank", a.PriorRank);
+                .Set("intuition_rank", a.PriorRank)
+                .Set("prior_percent", Pct(a.Prior));
 
         private static double Pct(float f) => Math.Round(f * 100.0, MidpointRounding.AwayFromZero);
     }

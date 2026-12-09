@@ -91,7 +91,7 @@ namespace GameMind.Samples.CommandBattle
     /// </list>
     /// 行動：0〜3 = 技のスロット、4〜6 = 陣営内の番号 0〜2 のユニットへ交代。
     /// </summary>
-    public sealed class BattleRules : IGameRules<BattleState, int>, IChanceOutcomes<BattleState, int>
+    public sealed class BattleRules : IGameRules<BattleState, int>, IChanceOutcomes<BattleState, int>, IPlayerChanceOutcomes
     {
         public const int SwitchBase = 4;
         public const int MaxTurns = 40;
@@ -202,6 +202,12 @@ namespace GameMind.Samples.CommandBattle
         public void Step(BattleState s, ReadOnlySpan<int> jointAction, IRng rng) => Resolve(s, jointAction, rng, -1);
 
         public void StepWithOutcome(BattleState s, ReadOnlySpan<int> jointAction, int outcomeKey, IRng rng) => Resolve(s, jointAction, rng, outcomeKey);
+
+        /// <summary>結果のグループ（外れ・弱・強）の番号。</summary>
+        public const int OutcomeMiss = GroupMiss, OutcomeLow = GroupLow, OutcomeHigh = GroupHigh;
+
+        /// <summary>両者の結果（a + 3b）から、player 自身の技の結果（外れ・弱・強）を取り出す。</summary>
+        public int PlayerOutcome(int outcomeKey, int player) => player == 0 ? outcomeKey % 3 : outcomeKey / 3;
 
         public void GetChanceOutcomes(BattleState s, ReadOnlySpan<int> jointAction, ActionBuffer<ChanceOutcome> outcomes)
         {

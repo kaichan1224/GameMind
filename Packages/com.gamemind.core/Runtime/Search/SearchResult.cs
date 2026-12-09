@@ -26,7 +26,23 @@ namespace GameMind
             ImprovedPolicy = improvedPolicy;
             Proof = proof;
             ValueStdError = valueStdError;
+            Outcomes = null;
         }
+
+        private ActionStats(ActionStats<TAction> s, IReadOnlyList<ChanceOutcomeStats> outcomes)
+        {
+            Action = s.Action;
+            Visits = s.Visits;
+            MeanValue = s.MeanValue;
+            Prior = s.Prior;
+            ImprovedPolicy = s.ImprovedPolicy;
+            Proof = s.Proof;
+            ValueStdError = s.ValueStdError;
+            Outcomes = outcomes;
+        }
+
+        /// <summary>結果別の統計を付けた複製を返す。</summary>
+        public ActionStats<TAction> WithOutcomes(IReadOnlyList<ChanceOutcomeStats> outcomes) => new ActionStats<TAction>(this, outcomes);
 
         public TAction Action { get; }
 
@@ -57,6 +73,12 @@ namespace GameMind
         /// </summary>
         public float ValueStdError { get; }
 
+        /// <summary>
+        /// この手の直後の乱数の結果（グループ）ごとの確率と価値（確率の高い順）。明示チャンスノード（<see cref="SearchConfig.UseChanceNodes"/>）を使い、
+        /// ルールが <see cref="IChanceOutcomes{TState,TAction}"/> を実装したときだけ、ルートの視点プレイヤーの手に付く。結果が 1 通りなら null。
+        /// </summary>
+        public IReadOnlyList<ChanceOutcomeStats> Outcomes { get; }
+
         /// <summary><see cref="WinRate"/> の標準誤差（<see cref="ValueStdError"/> の半分。求められなければ NaN）。</summary>
         public float WinRateStdError => ValueStdError * 0.5f;
 
@@ -70,6 +92,35 @@ namespace GameMind
         }
 
         public override string ToString() => $"{Action}: visits={Visits}, value={MeanValue:F3}, prior={Prior:F3}, policy={ImprovedPolicy:F3}" + (Proof != ProofStatus.Unknown ? $", {Proof}" : "");
+    }
+
+    /// <summary>ある手の直後の乱数の結果（グループ）1 つの統計。</summary>
+    public readonly struct ChanceOutcomeStats
+    {
+        public ChanceOutcomeStats(int outcome, float probability, int visits, float meanValue)
+        {
+            Outcome = outcome;
+            Probability = probability;
+            Visits = visits;
+            MeanValue = meanValue;
+        }
+
+        /// <summary>結果の識別子（<see cref="IPlayerChanceOutcomes"/> があればプレイヤー自身の結果のグループ）。</summary>
+        public int Outcome { get; }
+
+        /// <summary>この結果が起こる確率（同時手番なら相手の手の訪問の割合で重みづけ）。</summary>
+        public float Probability { get; }
+
+        /// <summary>この結果のあとを探索した回数。</summary>
+        public int Visits { get; }
+
+        /// <summary>この結果のあとの、手を選んだプレイヤーから見た平均価値 [-1, 1]（未訪問なら NaN）。</summary>
+        public float MeanValue { get; }
+
+        /// <summary>この結果のあとの推定勝率 [0, 1]（未訪問なら NaN）。</summary>
+        public float WinRate => (MeanValue + 1f) * 0.5f;
+
+        public override string ToString() => $"{Outcome}: p={Probability:F3}, visits={Visits}, win={WinRate:P1}";
     }
 
     /// <summary>MCTS-Solver による証明の状態（その手を選んだプレイヤーから見た結果）。</summary>

@@ -225,6 +225,12 @@ namespace GameMind.Explainability
     /// 階層 2：Attention Rollout（Abnar &amp; Zuidema 2020）。Transformer の各層の注意をヘッドで統合し、残差接続を
     /// 単位行列として混ぜて（Â = w·I + (1−w)·A、行を正規化）層の順に掛け合わせ、CLS トークンから各入力トークンへの情報の流れを見積もる。
     /// 推論モードで順伝播するだけで、ネットは変更しない。
+    /// <para>
+    /// 注意：これは<b>注意の流れの可視化</b>で、出力への寄与ではない。注意の重みは勾配による重要度と相関しないことが多く、
+    /// 違う注意の分布でも同じ出力になりうる（Jain &amp; Wallace 2019）。結果は残差の重み w にも依存する。
+    /// プレイヤーに「この要素が判断に効いた」と見せるなら <see cref="IntegratedGradients"/> か <see cref="ShapleyValues"/> を使い、
+    /// Rollout を使う場合は <see cref="AttributionChecks.RolloutAgreement"/> で IG との順位の一致を確かめる。
+    /// </para>
     /// </summary>
     public static class AttentionRollout
     {

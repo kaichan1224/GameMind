@@ -54,7 +54,35 @@ namespace GameMind.Explainability
             Proof = proof;
             WinRateGap = winRateGap;
             WinRateStdError = winRateStdError;
+            Outcomes = null;
+            OutcomeSpread = float.NaN;
         }
+
+        private ActionInsight(ActionInsight<TAction> a, IReadOnlyList<ChanceOutcomeStats> outcomes, float minProbability)
+            : this(a.Action, a.Visits, a.VisitShare, a.WinRate, a.Prior, a.PriorRank, a.ImprovedPolicy, a.Proof, a.WinRateGap, a.WinRateStdError)
+        {
+            Outcomes = outcomes;
+            float lo = float.PositiveInfinity, hi = float.NegativeInfinity;
+            int used = 0;
+            if (outcomes != null)
+            {
+                for (int i = 0; i < outcomes.Count; i++)
+                {
+                    var o = outcomes[i];
+                    if (o.Visits <= 0 || o.Probability < minProbability) continue;
+                    used++;
+                    if (o.WinRate < lo) lo = o.WinRate;
+                    if (o.WinRate > hi) hi = o.WinRate;
+                }
+            }
+            OutcomeSpread = used >= 2 ? hi - lo : float.NaN;
+        }
+
+        /// <summary>
+        /// 乱数の結果別の統計を付けた複製を返す。<see cref="OutcomeSpread"/> は確率が minProbability 以上の結果だけで求める。
+        /// </summary>
+        public ActionInsight<TAction> WithOutcomes(IReadOnlyList<ChanceOutcomeStats> outcomes, float minProbability = 0.05f) =>
+            new ActionInsight<TAction>(this, outcomes, minProbability);
 
         /// <summary>行動。</summary>
         public TAction Action { get; }
@@ -85,6 +113,12 @@ namespace GameMind.Explainability
 
         /// <summary>推定勝率の標準誤差（訪問が 2 回未満・探索が求めていなければ NaN）。目安の値。</summary>
         public float WinRateStdError { get; }
+
+        /// <summary>この手の直後の乱数の結果別の統計（確率の高い順。乱数がなければ null）。</summary>
+        public IReadOnlyList<ChanceOutcomeStats> Outcomes { get; }
+
+        /// <summary>結果による推定勝率の幅（最大 − 最小。結果が 2 つ未満なら NaN）。大きいほど「運に賭けた手」。</summary>
+        public float OutcomeSpread { get; }
 
         /// <summary>探索されたか（未訪問の手の勝率は推定値ではない）。</summary>
         public bool WasSearched => Visits > 0;
@@ -180,6 +214,9 @@ namespace GameMind.Explainability
         /// 証明済みの手や、誤差幅が求められないときは false。
         /// </summary>
         public bool RunnerUpWithinNoise { get; internal set; }
+
+        /// <summary>選ばれた手が運に大きく左右されるか（<see cref="ActionInsight{TAction}.OutcomeSpread"/> が <see cref="ExplainerOptions.RiskySpread"/> 以上）。</summary>
+        public bool BestIsRisky { get; internal set; }
 
         /// <summary>選ばれた手以外の主な候補（訪問回数の多い順、最大 <see cref="ExplainerOptions.MaxAlternatives"/> 件）。</summary>
         public IReadOnlyList<ActionInsight<TAction>> Alternatives { get; internal set; }
@@ -283,5 +320,11 @@ namespace GameMind.Explainability
 
         /// <summary>対比の説明で「ほとんど読まれていない」とみなす訪問の割合の下限（既定 0.02）。</summary>
         public float FoilMinVisitShare { get; set; } = 0.02f;
+
+        /// <summary>「運に大きく左右される手」とみなす、乱数の結果による推定勝率の幅の下限（既定 0.2 = 20pt）。</summary>
+        public float RiskySpread { get; set; } = 0.2f;
+
+        /// <summary>結果による勝率の幅に含める結果の確率の下限（既定 0.05。めったに起きない結果で幅を広げないため）。</summary>
+        public float RiskMinProbability { get; set; } = 0.05f;
     }
 }
