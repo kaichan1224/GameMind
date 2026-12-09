@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>課題（TODO）— GameMind</title>
+<meta name="description" content="説明可能 AI の論文を調べたうえで、GameMind の説明機能に足すとよいものを優先度つきでまとめた課題の一覧。">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<nav class="site-nav" aria-label="サイト内">
+  <div class="inner">
+    <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">GameMind</a>
+    <ul>
+      <li><a href="index.html">解説</a></li>
+      <li><a href="play.html">ブラウザで遊ぶ</a></li>
+      <li><a href="tools.html">使い方</a></li>
+      <li><a href="papers.html">論文サーベイ</a></li>
+      <li><a href="todo.html" aria-current="page">課題</a></li>
+      <li><a href="https://github.com/kaichan1224/GameMind">GitHub ↗</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main class="narrow">
+  <h1>課題（TODO）：説明可能 AI</h1>
+  <p class="lead">説明可能 AI（XAI）の論文を調べ、いまの GameMind の説明機能（<code>GameMind.Explainability</code> と <code>LlmNarrator</code>）と突き合わせて、直したほうがよい点・足したほうがよい機能を優先度つきでまとめました。</p>
+  <p class="small muted">2026 年 12 月時点の main（0.1.0 ＋ M8）のコードを読んで書きました。論文のリンクはすべて開けることを確かめ、要約はこのサイトの言葉で書いています。ここにある課題はまだ実装していません。</p>
+
+  <nav class="toc" aria-label="このページの目次">
+    <b>このページの内容</b>
+    <ol>
+      <li><a href="#now">いまの説明機能</a></li>
+      <li><a href="#findings">論文から分かったこと</a></li>
+      <li><a href="#list">課題の一覧</a></li>
+      <li><a href="#p1">優先度 高</a></li>
+      <li><a href="#p2">優先度 中</a></li>
+      <li><a href="#p3">優先度 低・研究</a></li>
+      <li><a href="#papers">調べた論文</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="now">いまの説明機能</h2>
+  <p>GameMind の説明は 3 つの階層と、LLM による文章化でできています。どれも探索の結果とネットの重みを読むだけで、AI の状態を変えません。</p>
+  <div class="table-wrap"><table>
+    <tr><th>階層</th><th>中身</th><th>よくできている点</th></tr>
+    <tr><td>1. 探索の説明<br><code>SearchExplainer</code></td><td>形勢、次点との勝率差、直感（事前確率）と読みのずれ、相手の手の予測、想定進行、Solver の証明</td><td>探索をやり直さず、数値は探索結果と一致することをテストで保証。次点の勝率が高いのに訪問数で選んだときも正直に書く</td></tr>
+    <tr><td>2. 特徴の寄与<br><code>IntegratedGradients</code>・<code>ShapleyValues</code>・<code>AttentionRollout</code></td><td>ネットや評価器の出力に対する入力の寄与</td><td>IG は完全性の誤差を測る適応積分、Shapley は効率性が厳密。ネットの重みと勾配を汚さない</td></tr>
+    <tr><td>3. 反実仮想<br><code>Counterfactual</code></td><td>局面を書き換えて同じシードで再探索し、判断が変わる条件と境目（<code>FindThreshold</code>）を探す</td><td>対照の仮定で結果が完全一致することをテスト。互角の入れ替わりを決め手に数えない</td></tr>
+    <tr><td>文章化<br><code>JapaneseExplanationFormatter</code>・<code>LlmNarrator</code></td><td>定型文（日英）と、LLM による実況・解説</td><td>LLM には探索の事実だけを渡し、失敗したら定型文に戻る</td></tr>
+  </table></div>
+
+  <h2 id="findings">論文から分かったこと</h2>
+  <div class="grid two">
+    <div class="card">
+      <h3>LLM の解説はもっともらしく間違える</h3>
+      <p>チェスの解説を細かい主張に分けてエンジンで確かめると、事実の誤り（特に長い手順や戦術の読み）が多く残っていました。LLM に採点させても、流暢な誤りは見逃されます。説明文が実際の判断と食い違う例も、複数の研究で報告されています。</p>
+    </div>
+    <div class="card">
+      <h3>人が知りたいのは「なぜ Q でなく P か」</h3>
+      <p>人の説明は対比的で、比べる相手（自分が考えていた手など）を持っています。MCTS の説明の研究も、利用者の質問から比べる対象を決め、木に証拠が足りなければその部分だけ追加で読む方向に進んでいます。</p>
+    </div>
+    <div class="card">
+      <h3>入力の寄与より「概念」</h3>
+      <p>自己対戦だけで学習したネットの中間表現から、人の概念（駒得、王の安全など）が線形に読み取れることが示されました。概念を LLM に渡すと、解説が正確で役に立つものになったという報告もあります。マスごとの寄与より、プレイヤーには伝わりやすい説明になります。</p>
+    </div>
+    <div class="card">
+      <h3>寄与の可視化は検査しないと危ない</h3>
+      <p>モデルの重みをランダムにしても似た図を出す手法があり、見た目だけでは判断できません。削除・挿入による評価も基準点の選び方で順位が変わります。注意の重みは説明にならない場合が多く、Transformer 向けには注意を考慮した伝播法が提案されています。</p>
+    </div>
+  </div>
+
+  <h2 id="list">課題の一覧</h2>
+  <p>効果は「プレイヤーに見せる説明がよくなるか」と「誤った説明を防げるか」で、工数は既存の構造への影響で見積もりました。</p>
+  <div class="table-wrap"><table>
+    <tr><th>#</th><th>課題</th><th>優先度</th><th>工数</th><th>層</th></tr>
+    <tr><td>1</td><td><a href="#t1">LLM の解説を事実と照合する</a></td><td><span class="tag">高</span></td><td>小</td><td>Llm</td></tr>
+    <tr><td>2</td><td><a href="#t2">比べる手を指定できる説明（「なぜ私の手ではないのか」）</a></td><td><span class="tag">高</span></td><td>中</td><td>Explainability・Search</td></tr>
+    <tr><td>3</td><td><a href="#t3">説明の確からしさ（誤差の幅）を出す</a></td><td><span class="tag">高</span></td><td>中</td><td>Search・Explainability</td></tr>
+    <tr><td>4</td><td><a href="#t4">隠し情報の「前提」を説明する</a></td><td><span class="tag">高</span></td><td>中</td><td>Explainability</td></tr>
+    <tr><td>5</td><td><a href="#t5">運（リスク）を説明する</a></td><td><span class="tag warm">中</span></td><td>中</td><td>Search・Explainability</td></tr>
+    <tr><td>6</td><td><a href="#t6">ゲームの概念による説明（概念プローブ）</a></td><td><span class="tag warm">中</span></td><td>大</td><td>Explainability・Training</td></tr>
+    <tr><td>7</td><td><a href="#t7">寄与の健全性チェック</a></td><td><span class="tag warm">中</span></td><td>小</td><td>Explainability</td></tr>
+    <tr><td>8</td><td><a href="#t8">Attention Rollout の位置づけを見直す</a></td><td><span class="tag warm">中</span></td><td>小〜中</td><td>Explainability・文書</td></tr>
+    <tr><td>9</td><td><a href="#t9">説明の質を測る仕組み</a></td><td><span class="tag warm">中</span></td><td>中</td><td>テスト・CLI</td></tr>
+    <tr><td>10</td><td><a href="#t10">質問に答える対話型の説明</a></td><td>低</td><td>大</td><td>Llm</td></tr>
+    <tr><td>11</td><td><a href="#t11">CLI から寄与を出す・M5 の残り</a></td><td>低</td><td>小</td><td>CLI</td></tr>
+    <tr><td>12</td><td><a href="#t12">ネットの内部の読み（研究）</a></td><td>低</td><td>大</td><td>研究</td></tr>
+  </table></div>
+
+  <h2 id="p1">優先度 高</h2>
+
+  <article class="paper" id="t1">
+    <h3>1. LLM の解説を事実と照合する</h3>
+    <dl>
+      <dt>いま</dt>
+      <dd><code>LlmNarrator</code> は事実の JSON を渡し、プロンプトで「JSON にない数値・手を作らない」と指示しています。応答が空か途中で切れたときだけ定型文に戻り、<b>中身が事実と合っているかは確かめていません</b>。</dd>
+      <dt>問題</dt>
+      <dd>指示だけでは数値の取り違え（勝率 56% を 65% と書く）、存在しない手、逆の主張（「有利」と「不利」）を防げません。チェスの解説の研究でも、エンジンを使わせても事実の誤りが残り、LLM による採点では見つからないことが示されています。誤った説明はプレイヤーの信頼を損ないます。</dd>
+      <dt>提案</dt>
+      <dd>
+        <ul>
+          <li><code>NarrationVerifier</code>（Llm 層、HTTP なし）：応答から百分率・pt・手の名前・プレイヤー名・形勢の語を抜き出し、渡した事実の集合と照合する。事実にない数値や手が出たら不合格。</li>
+          <li>不合格なら 1 回だけ「誤り：…」を添えて再要求し、それでも駄目なら定型文に戻す（<code>LastUsedFallback</code>・<code>LastError</code> に理由を残す）。</li>
+          <li>構造化出力で「文章」と「使った事実の id の一覧」を返させ、文章に出た数値が参照した事実と一致するかも確かめる。</li>
+        </ul>
+      </dd>
+      <dt>完了の目安</dt>
+      <dd>偽の LLM クライアントで、数値の改ざん・存在しない手・形勢の逆転をそれぞれ検出して定型文に戻るテスト。正しい応答は素通りすること。</dd>
+      <dt>根拠</dt>
+      <dd><a href="https://arxiv.org/abs/2608.04240">Hallucinations on the Board</a>、<a href="https://arxiv.org/abs/2609.22245">Do Chess Explanations Reflect Model Decisions?</a>、<a href="https://arxiv.org/abs/2604.20043">TriEx</a>、<a href="https://arxiv.org/abs/2505.00610">Combining LLMs with Logic-Based Framework to Explain MCTS</a></dd>
+    </dl>
+  </article>
+
+  <article class="paper" id="t2">
+    <h3>2. 比べる手を指定できる説明（「なぜ私の手ではないのか」）</h3>
+    <dl>
+      <dt>いま</dt>
+      <dd>説明は「選んだ手」と「次点（訪問数が 2 番目の手）」の比較だけです。想定進行も選んだ手の分しかありません。</dd>
+      <dt>問題</dt>
+      <dd>プレイヤーが知りたいのは多くの場合「自分が考えていた手（または実際に指した手）がなぜ悪いか」です。その手がほとんど読まれていない（訪問 0〜数回）と、勝率の比較も反論の手順も出せません。対比的な説明が人に伝わりやすいことは社会科学の知見でも、RL の説明の利用者実験でも確かめられています。</dd>
+      <dt>提案</dt>
+      <dd>
+        <ul>
+          <li><code>SearchExplainer.ExplainVersus(result, foil, options)</code>：比べる手（foil）を受け取り、選んだ手との勝率差、その手に対する相手の最善の応手と想定進行（反論の手順）を返す。</li>
+          <li>foil の訪問数が足りなければ、その手だけを根にした追加探索（<code>Counterfactual</code> と同じく専用のエージェント・同じシード）で証拠を集める。</li>
+          <li>定型文：「あなたの○○だと、相手は△△で返し、勝率が 30% まで下がります」。振り返り（ポストモーテム）のヒントにも使える。</li>
+        </ul>
+      </dd>
+      <dt>完了の目安</dt>
+      <dd>三目並べで負ける手を foil にすると反論の手順が勝ち筋になる、コマンドバトルで交代を foil にした説明が日英で出る、元の探索結果を変えない、のテスト。</dd>
+      <dt>根拠</dt>
+      <dd><a href="https://arxiv.org/abs/1706.07269">Explanation in Artificial Intelligence: Insights from the Social Sciences</a>、<a href="https://arxiv.org/abs/2211.07719">(When) Are Contrastive Explanations of Reinforcement Learning Helpful?</a>、<a href="https://arxiv.org/abs/2605.16524">Toward Template-Free Explainability for Monte Carlo Tree Search</a></dd>
+    </dl>
+  </article>
+
+  <article class="paper" id="t3">
+    <h3>3. 説明の確からしさ（誤差の幅）を出す</h3>
+    <dl>
+      <dt>いま</dt>
+      <dd><code>ActionStats</code> は訪問数と平均の価値だけを持ち、ばらつきを持ちません。「ほぼ互角」は勝率差が固定の 0.5pt 未満かどうかで決めていて、訪問数を考えていません。</dd>
+      <dt>問題</dt>
+      <dd>訪問 30 回の手の「勝率 62%」と 3,000 回の手の「62%」は信頼度がまったく違いますが、説明では区別できません。少ない探索回数（難易度 Beginner、モバイル）では、実際には誤差の範囲内の差を「12pt 高い」と言い切ってしまいます。不確かさの見せ方が人の信頼と判断に影響することは、利用者実験でも報告されています。</dd>
+      <dt>提案</dt>
+      <dd>
+        <ul>
+          <li>探索のノードに価値の二乗和を 1 つ足し（SoA に float の配列 1 本）、<code>ActionStats</code> に標準誤差を出す。ホットパスの加算 1 回なので、ベンチマークで速度の差を確かめてから入れる。設定で切れるようにしてもよい。</li>
+          <li>「ほぼ互角」を「差が標準誤差の 2 倍未満」に変える（固定の閾値は下限として残す）。</li>
+          <li>文章に「読みが浅いため参考値です」を添える条件（訪問数が少ない、誤差が大きい）を <code>ExplainerOptions</code> に持たせる。</li>
+        </ul>
+      </dd>
+      <dt>完了の目安</dt>
+      <dd>探索回数を 50 と 5,000 で比べ、少ないほうだけ「互角」「参考値」と出るテスト。探索のベンチマークで劣化が 2% 未満。</dd>
+      <dt>根拠</dt>
+      <dd><a href="https://arxiv.org/abs/2605.16524">Toward Template-Free Explainability for Monte Carlo Tree Search</a>（木に十分な証拠があるかを確かめ、足りなければ追加で読む）、<a href="https://arxiv.org/abs/2501.14035">Human-Alignment Influences the Utility of AI-assisted Decision Making</a>（AI の確信度の示し方が支援の役立ち方を左右する）</dd>
+    </dl>
+  </article>
+
+  <article class="paper" id="t4">
+    <h3>4. 隠し情報の「前提」を説明する</h3>
+    <dl>
+      <dt>いま</dt>
+      <dd>隠し情報のあるゲームでは、AI は見えない情報を決定化（<code>Determinize</code>・<code>IBeliefModel</code>）して読みます。ところが汎用の説明（<code>Explanation</code>）には「どんな前提で読んだか」が入りません。レーン攻城戦の <code>LaneExplainer</code> だけが、ゲーム専用のコードで相手の手札の推定を出しています。</dd>
+      <dt>問題</dt>
+      <dd>「なぜ AI は守りに入ったのか」の答えが「相手が強い技を持っていると見たから」であることは多いのに、それを伝えられません。LLM のエージェントの研究でも、相手についての信念と行動の食い違いが見つかっており、信念を説明の一部として明示することが勧められています。</dd>
+      <dt>提案</dt>
+      <dd>
+        <ul>
+          <li><code>IBeliefModel</code> に任意の要約の口（例：<code>IBeliefSummary.Describe(state, player)</code> が「相手の控えは X 60%、Y 30%」のような上位の仮説を返す）を足し、<code>Explanation.Beliefs</code> に入れる。</li>
+          <li>決定化ごとの最善手の割合（「8 割の仮定で回復が最善」）を集計し、前提に左右される判断かどうかを出す。ルート並列の探索なら木ごとの結果から作れる。</li>
+          <li>反実仮想に「相手の隠し情報がこうだったら」の仮定を足せるようにする（<code>Hypothesis</code> に決定化の書き換えを渡す）。</li>
+        </ul>
+      </dd>
+      <dt>完了の目安</dt>
+      <dd>コマンドバトルとポーカーで、信念の上位の仮説と「前提に左右される度合い」が説明文に出る。<code>LaneExplainer</code> の手札の推定をこの仕組みで置き換えられる。</dd>
+      <dt>根拠</dt>
+      <dd><a href="https://arxiv.org/abs/2604.20043">TriEx</a>（自分の判断・相手についての信念・第三者による監査の 3 つの視点）、<a href="https://doi.org/10.1109/TCIAIG.2012.2200894">Information Set MCTS</a></dd>
+    </dl>
+  </article>
+
+  <h2 id="p2">優先度 中</h2>
+
+  <article class="paper" id="t5">
+    <h3>5. 運（リスク）を説明する</h3>
+    <dl>
+      <dt>いま</dt>
+      <dd>チャンスノードの結果は平均の勝率に畳み込まれ、説明には期待値しか出ません。</dd>
+      <dt>問題</dt>
+      <dd>コマンドバトルでは「命中すれば勝ち、外れれば負け」の手と「確実に少し有利」の手が同じ 60% に見えます。プレイヤーにとって大事なのは、どれだけ賭けているかです。</dd>
+      <dt>提案</dt>
+      <dd>根の手ごとに、直後のチャンスの結果（<code>IChanceOutcomes</code> のグループ）別の勝率と確率を集めて <code>ActionInsight.Outcomes</code> に入れ、「命中（85%）なら勝率 80%、外れれば 15%」と書けるようにする。課題 3 の標準誤差と合わせて「ぶれの大きい手」を判定する。</dd>
+      <dt>完了の目安</dt>
+      <dd>コマンドバトルで命中率の低い大技を選んだ局面の説明に、結果別の勝率が出る。</dd>
+      <dt>根拠</dt>
+      <dd><a href="https://arxiv.org/abs/2605.16524">Toward Template-Free Explainability for Monte Carlo Tree Search</a>（訪問数・価値に加えてリスクの情報を説明に使う）。ゲームの運の説明は論文が少なく、GameMind 独自の工夫になる。</dd>
+    </dl>
+  </article>
+
+  <article class="paper" id="t6">
+    <h3>6. ゲームの概念による説明（概念プローブ）</h3>
+    <dl>
+      <dt>いま</dt>
+      <dd>ネットの説明は入力の特徴（マス・ユニット・トークン）ごとの寄与だけです。</dd>
+      <dt>問題</dt>
+      <dd>「マス (3,4) の寄与 +0.12」はプレイヤーには意味が伝わりません。伝わるのは「相性で有利」「相手が瀕死」「回復の残り回数」のようなゲームの言葉です。自己対戦で学習したネットからも人の概念が線形に読み取れること、概念を LLM に渡すと解説がよくなることが示されています。</dd>
+      <dt>提案</dt>
+      <dd>
+        <ul>
+          <li>ゲーム側が概念を関数で定義する（<code>IConcept&lt;TState&gt;</code>：名前と、局面から 0/1 または数値を返す関数）。</li>
+          <li><code>ConceptProbe</code>：自己対戦の局面でネットの中間層の活性を集め、概念ごとに線形のプローブ（ロジスティック回帰）を学習。精度で「ネットがその概念を持っているか」を測る。</li>
+          <li>概念の向きに沿った出力の変化（概念の向きの勾配）で、その局面で効いている概念を順位づけし、<code>Explanation</code> と <code>LlmNarrator</code> の事実に加える。</li>
+          <li>学習の途中のチェックポイントでプローブの精度を記録すれば、「いつ概念を覚えたか」を <code>metrics.jsonl</code> に出せる。</li>
+        </ul>
+      </dd>
+      <dt>完了の目安</dt>
+      <dd>五目並べ（「四がある」「三がある」）とコマンドバトル（「相性有利」「瀕死」）で、学習済みネットのプローブの精度が偶然より十分高く、説明に概念の名前が出る。</dd>
+      <dt>根拠</dt>
+      <dd><a href="https://arxiv.org/abs/2111.09259">Acquisition of Chess Knowledge in AlphaZero</a>、<a href="https://arxiv.org/abs/2310.16410">Bridging the Human-AI Knowledge Gap</a>、<a href="https://arxiv.org/abs/2410.20811">Concept-guided Chess Commentary</a>。相関であって因果ではない点に注意（論文でも指摘）。</dd>
+    </dl>
+  </article>
+
+  <article class="paper" id="t7">
+    <h3>7. 寄与の健全性チェック</h3>
+    <dl>
+      <dt>いま</dt>
+      <dd>IG の完全性と Shapley の効率性は厳密に検査していますが、「その寄与がモデルの中身を反映しているか」は確かめていません。基準点（全部 0、平均、空き盤面など）も利用者が選びます。</dd>
+      <dt>問題</dt>
+      <dd>完全性は満たしても、モデルの重みをランダムにしたときに似た寄与が出るなら、その説明はモデルではなく入力の形を映しているだけです。削除・挿入による評価も、基準点しだいで結論が変わります。</dd>
+      <dt>提案</dt>
+      <dd>
+        <ul>
+          <li><code>AttributionChecks.ModelRandomization(network, ...)</code>：層を順にランダムにして寄与の順位相関を出す（高いままなら警告）。</li>
+          <li><code>AttributionChecks.Deletion(...)</code>：寄与の大きい順に特徴を基準点へ置き換えたときの出力の変化（曲線と面積）。複数の基準点で比べ、結論が基準点に依存しないかを見る。</li>
+          <li>ガイドに「基準点の選び方」の節を足す（one-hot の盤面には <code>OneHotUniform</code> か <code>OneHotCategory</code> を使う理由）。</li>
+        </ul>
+      </dd>
+      <dt>完了の目安</dt>
+      <dd>学習済みの五目並べのネットで、IG がモデルのランダム化で大きく変わる（チェックに合格する）ことをテストで確認。</dd>
+      <dt>根拠</dt>
+      <dd><a href="https://arxiv.org/abs/1810.03292">Sanity Checks for Saliency Maps</a>、<a href="https://arxiv.org/abs/2512.11433">Back to the Baseline</a></dd>
+    </dl>
+  </article>
+
+  <article class="paper" id="t8">
+    <h3>8. Attention Rollout の位置づけを見直す</h3>
+    <dl>
+      <dt>いま</dt>
+      <dd>Transformer のトークンの重要度として Attention Rollout を IG・Shapley と並べて提供しています。</dd>
+      <dt>問題</dt>
+      <dd>注意の重みは勾配による重要度と相関しないことが多く、違う注意の分布でも同じ出力になりえます。Rollout は残差の混ぜ方（既定 0.5）にも依存します。プレイヤー向けの説明に使うと誤解を招くおそれがあります。</dd>
+      <dt>提案</dt>
+      <dd>
+        <ul>
+          <li>文書と XML コメントに「注意の流れの可視化であり、出力への寄与ではない」と明記し、寄与には IG か Shapley を勧める。</li>
+          <li>課題 7 のチェックで、Rollout と IG（トークン単位にまとめたもの）の順位相関を測る補助を足す。</li>
+          <li>余力があれば、注意を考慮した伝播法（AttnLRP）を自動微分の上に実装し、1 回の逆伝播でトークンの寄与を出す。</li>
+        </ul>
+      </dd>
+      <dt>根拠</dt>
+      <dd><a href="https://arxiv.org/abs/1902.10186">Attention is not Explanation</a>、<a href="https://arxiv.org/abs/2402.05602">AttnLRP</a></dd>
+    </dl>
+  </article>
+
+  <article class="paper" id="t9">
+    <h3>9. 説明の質を測る仕組み</h3>
+    <dl>
+      <dt>いま</dt>
+      <dd>説明が探索結果と一致することはテストしていますが、説明が「役に立つか」「判断を反映しているか」は測っていません。</dd>
+      <dt>問題</dt>
+      <dd>説明は流暢でも判断を反映しないことがあり、LLM による採点はそれを見逃します。役に立つかどうかは、説明を読んだ人（または別のモデル）が AI の次の行動を当てられるか、などの下流の課題で測るのが確実です。</dd>
+      <dt>提案</dt>
+      <dd>
+        <ul>
+          <li>CLI に <code>gamemind explain --audit</code>：場面集の各局面で、説明の主張（数値・手・形勢）を探索結果と照合した割合と、反実仮想の主張を再探索で確かめた割合を出す。課題 1 の照合器を使う。</li>
+          <li>「説明だけから AI の手を当てる」評価：説明文から行動を推定する簡単な分類器（または LLM）で当たる割合を測り、定型文と LLM の解説を比べる。</li>
+        </ul>
+      </dd>
+      <dt>根拠</dt>
+      <dd><a href="https://arxiv.org/abs/2608.04240">Hallucinations on the Board</a>（主張を分けてエンジンで確かめる）、<a href="https://arxiv.org/abs/2609.22245">Do Chess Explanations Reflect Model Decisions?</a>、<a href="https://arxiv.org/abs/2211.07719">(When) Are Contrastive Explanations of RL Helpful?</a></dd>
+    </dl>
+  </article>
+
+  <h2 id="p3">優先度 低・研究</h2>
+
+  <article class="paper" id="t10">
+    <h3>10. 質問に答える対話型の説明</h3>
+    <dl>
+      <dt>提案</dt>
+      <dd>プレイヤーの質問（「なぜ回復しないの？」「交代したらどうなる？」）を LLM で意図に分類し、課題 2（比べる手）・課題 4（前提）・反実仮想のどれかの API で証拠を集めてから答える <code>LlmExplainChat</code>。木に証拠が足りなければ追加で読む。LLM は質問の分類と文章化だけを担い、事実は探索が出す（いまの設計方針のまま）。課題 1・2・4 が前提。</dd>
+      <dt>根拠</dt>
+      <dd><a href="https://arxiv.org/abs/2505.00610">Combining LLMs with Logic-Based Framework to Explain MCTS</a>、<a href="https://arxiv.org/abs/2605.16524">Toward Template-Free Explainability for Monte Carlo Tree Search</a></dd>
+    </dl>
+  </article>
+
+  <article class="paper" id="t11">
+    <h3>11. CLI から寄与を出す・M5 の残り</h3>
+    <dl>
+      <dt>提案</dt>
+      <dd>
+        <ul>
+          <li><code>gamemind explain --attribution ig|shapley</code>：学習済みモデルの寄与を、エンコーダの形から自動で作ったグループ（マス・トークン）ごとに出す。いまは C# の API からしか使えない（M5 の残課題「局面単位の帰属の自動化」）。</li>
+          <li>直感と読みのずれの閾値（事前確率の順位 2 位以内・5pt）を、学習済みのネットの事前確率で見直す（M5 の残課題）。</li>
+          <li>設計書 6 章のコード例を、ジェネリックなフォーマッタと <code>Counterfactual.Run</code> の引数に合わせる（M5 の残課題）。</li>
+        </ul>
+      </dd>
+    </dl>
+  </article>
+
+  <article class="paper" id="t12">
+    <h3>12. ネットの内部の読み（研究）</h3>
+    <dl>
+      <dt>提案</dt>
+      <dd>学習したネットが内部で先読みをしているか（数手先の最善手を表現しているか）をプローブで調べる、対局の組から計画に関わる特徴を取り出す疎なオートエンコーダを試す、など。GameMind では先読みを MCTS が明示的に行うのでプレイヤー向けの説明の優先度は低いが、方策だけのモード（探索なし）の説明や、蒸留した小さなネットの挙動の理解に役立つ可能性がある。</dd>
+      <dt>根拠</dt>
+      <dd><a href="https://arxiv.org/abs/2406.00877">Evidence of Learned Look-Ahead in a Chess-Playing Neural Network</a>、<a href="https://arxiv.org/abs/2406.04028">Contrastive Sparse Autoencoders for Interpreting Planning of Chess-Playing Agents</a></dd>
+    </dl>
+  </article>
+
+  <h2 id="papers">調べた論文</h2>
+  <div class="table-wrap"><table>
+    <tr><th>論文</th><th>要点</th><th>課題</th></tr>
+    <tr><td><a href="https://arxiv.org/abs/2608.04240">Hallucinations on the Board: Tool-Augmented Evaluation of LLM Chess Commentary</a><br><span class="small muted">Hebbar, Sheng, Oh, Viswanath · 2026 · arXiv</span></td><td>解説を細かい主張に分けてエンジンと照合する評価法。道具を使わせても事実の誤りが多く残る</td><td>1・9</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2609.22245">Do Chess Explanations Reflect Model Decisions?</a><br><span class="small muted">Parfenova · 2026 · BlackboxNLP（EMNLP 2026）</span></td><td>LLM の説明が実際の判断を反映しているかを、手の当てやすさとマスキングで検証。流暢でも忠実とは限らない</td><td>1・9</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2604.20043">TriEx: A Game-based Tri-View Framework for Explaining Internal Reasoning in Multi-Agent LLMs</a><br><span class="small muted">Wang, Zhang, Peng, Wu, Wang · 2026 · ACL 2026</span></td><td>隠し情報のゲームで、行動の理由・相手についての信念・第三者の監査の 3 視点を揃える。言うこと・信じること・することの食い違いを報告</td><td>1・4</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2505.00610">Combining LLMs with Logic-Based Framework to Explain MCTS</a><br><span class="small muted">An, Wang, Baier ほか · 2025 · AAMAS 2025（拡張要旨）</span></td><td>利用者の質問を時相論理の式に直し、探索木で評価してから LLM が答える。事実との一貫性が高い</td><td>1・10</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2605.16524">Toward Template-Free Explainability for Monte Carlo Tree Search</a><br><span class="small muted">Lu, Bahavarnia, Baroud ほか · 2026 · arXiv</span></td><td>質問の意図を分類し、木の証拠が足りるかを確かめ、足りなければ追加で展開して答える。訪問数・価値・リスクを使う</td><td>2・3・5・10</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2410.20811">Bridging the Gap between Expert and Language Models: Concept-guided Chess Commentary Generation and Evaluation</a><br><span class="small muted">Kim, Goh, Hwang, Cho, Ok · 2024 · NAACL 2025</span></td><td>エンジンのネットから概念の向きを取り出し、重要な概念を LLM に渡して解説を作る。正確で役に立つ解説になった</td><td>6</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2111.09259">Acquisition of Chess Knowledge in AlphaZero</a><br><span class="small muted">McGrath ほか · 2021 · PNAS 2022</span></td><td>自己対戦だけで学習したネットから、人の概念が線形のプローブで読み取れる。学習のどの時点で覚えたかも追える</td><td>6</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2310.16410">Bridging the Human-AI Knowledge Gap: Concept Discovery and Transfer in AlphaZero</a><br><span class="small muted">Schut ほか · 2023 · PNAS 2025</span></td><td>ネットが独自に持つ新しい概念を取り出し、トップ棋士 4 人に教えたところ全員が上達した</td><td>6</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/1810.03292">Sanity Checks for Saliency Maps</a><br><span class="small muted">Adebayo ほか · 2018 · NeurIPS 2018</span></td><td>モデルをランダムにしても似た図を出す可視化手法がある。見た目だけで判断してはいけない</td><td>7</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2512.11433">Back to the Baseline: Examining Baseline Effects on Explainability Metrics</a><br><span class="small muted">Picard ほか · 2025 · arXiv</span></td><td>削除・挿入による評価は基準点の選び方で手法の順位が変わる。情報を消しつつ分布から外れない基準点が要る</td><td>7</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/1902.10186">Attention is not Explanation</a><br><span class="small muted">Jain, Wallace · 2019 · NAACL 2019</span></td><td>注意の重みは勾配による重要度と相関しないことが多く、別の注意でも同じ予測になる</td><td>8</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2402.05602">AttnLRP: Attention-Aware Layer-Wise Relevance Propagation for Transformers</a><br><span class="small muted">Achtibat ほか · 2024 · ICML 2024</span></td><td>注意の層に合わせた関連度の伝播規則で、1 回の逆伝播程度のコストで Transformer の入力と中間表現の寄与を出す</td><td>8</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/1706.07269">Explanation in Artificial Intelligence: Insights from the Social Sciences</a><br><span class="small muted">Miller · 2017 · arXiv（のちに学術誌）</span></td><td>人の説明は対比的・選択的・社会的。XAI は人がどう説明を求め評価するかの研究に学ぶべき</td><td>2</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2211.07719">(When) Are Contrastive Explanations of Reinforcement Learning Helpful?</a><br><span class="small muted">Narayanan, Lage, Doshi-Velez · 2022 · NeurIPS 2022 ワークショップ</span></td><td>RL の方策の説明の利用者実験。対比的な説明は万能ではなく、同じ大きさなら完全な説明のほうが効果的だった</td><td>2・9</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2501.14035">Human-Alignment Influences the Utility of AI-assisted Decision Making</a><br><span class="small muted">Corvelo Benz, Gomez Rodriguez · 2025 · arXiv</span></td><td>カードゲーム形式の 703 人の実験。AI の確信度が人の感覚と揃っているほど支援が役に立ち、確信度を補正すると改善した</td><td>3</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2406.00877">Evidence of Learned Look-Ahead in a Chess-Playing Neural Network</a><br><span class="small muted">Jenner ほか · 2024 · NeurIPS 2024</span></td><td>MCTS 型のエンジンの方策ネットが、数手先の最善手を内部で表現し、出力に使っている証拠を示した</td><td>12</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2406.04028">Contrastive Sparse Autoencoders for Interpreting Planning of Chess-Playing Agents</a><br><span class="small muted">Poupart · 2024 · RLC 2024 ワークショップ</span></td><td>対局の組を比べる疎なオートエンコーダで、計画に関わる概念を取り出す。誤った相関を除く検査も足す</td><td>12</td></tr>
+  </table></div>
+  <p class="small muted">対戦ゲームの AI そのものの論文は<a href="papers.html">論文サーベイ</a>にあります。</p>
+</main>
+
+<footer class="site-footer">
+  <div class="inner">
+    <span>GameMind · MIT License © GameMind contributors</span>
+    <a href="https://github.com/kaichan1224/GameMind/blob/main/docs/progress/M5.md">M5：説明可能 AI の実装記録</a>
+  </div>
+</footer>
+</body>
+</html>

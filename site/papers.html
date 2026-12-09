@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>論文サーベイ — GameMind</title>
+<meta name="description" content="同時手番・隠し情報・確率を含むターン制の対戦（コマンドバトル）の AI に関する最新の論文のまとめと、GameMind との関係。">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<nav class="site-nav" aria-label="サイト内">
+  <div class="inner">
+    <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">GameMind</a>
+    <ul>
+      <li><a href="index.html">解説</a></li>
+      <li><a href="play.html">ブラウザで遊ぶ</a></li>
+      <li><a href="tools.html">使い方</a></li>
+      <li><a href="papers.html" aria-current="page">論文サーベイ</a></li>
+      <li><a href="todo.html">課題</a></li>
+      <li><a href="https://github.com/kaichan1224/GameMind">GitHub ↗</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main class="narrow">
+  <h1>論文サーベイ：コマンドバトルの AI</h1>
+  <p class="lead">ターン制の RPG 風の対戦（両者が同時に技を選び、相手の構成が見えず、ダメージに乱数がある）を強く打つ AI の研究を、2024〜2026 年を中心にまとめました。各論文に、GameMind で使える点と、GameMind との違いを添えています。</p>
+  <p class="small muted">2026 年 12 月時点の調査です。リンクはすべて開けることを確かめました。要約はこのサイトの言葉で書いたもので、数値は各論文の要旨に書かれた値です。論文の題名に出てくる作品名は、論文を特定するためにそのまま載せています。</p>
+
+  <nav class="toc" aria-label="このページの目次">
+    <b>このページの内容</b>
+    <ol>
+      <li><a href="#problem">何が難しいのか</a></li>
+      <li><a href="#trend">ここ 2〜3 年の流れ</a></li>
+      <li><a href="#rpg">対戦型 RPG のバトル</a></li>
+      <li><a href="#llm">LLM エージェント</a></li>
+      <li><a href="#imperfect">隠し情報の探索と学習</a></li>
+      <li><a href="#cards">カードゲーム</a></li>
+      <li><a href="#simul">同時手番・その他</a></li>
+      <li><a href="#classic">古典（短く）</a></li>
+      <li><a href="#gamemind">GameMind への示唆</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="problem">何が難しいのか</h2>
+  <p>コマンドバトルは、囲碁や将棋の AI の手法がそのままでは効かない性質をいくつも持っています。</p>
+  <div class="table-wrap"><table>
+    <tr><th>性質</th><th>中身</th><th>代表的な対処</th></tr>
+    <tr><td>同時手番</td><td>両者が相手の選択を知らずに同時に選ぶ。決まった最善手はなく、混合戦略（確率で選ぶ）が要る</td><td>Regret Matching を使う同時手番 MCTS、行列ゲームの解法</td></tr>
+    <tr><td>隠し情報</td><td>相手の技構成・持ち物・控えが見えない。見えた行動から推測する必要がある</td><td>決定化（ISMCTS）、信念の推定、CFR 系、履歴を読む系列モデル</td></tr>
+    <tr><td>確率</td><td>命中・急所・ダメージの乱数。同じ手でも結果がばらつく</td><td>チャンスノード、Open-Loop 探索、結果のグループ化</td></tr>
+    <tr><td>構成の多様さ</td><td>チームやデッキの組み合わせが膨大で、相手ごとに最善の戦い方が変わる</td><td>集団・リーグ学習、構成を入力に含む方策</td></tr>
+    <tr><td>時間の制約</td><td>オンライン対戦は 1 手あたりの持ち時間が短い</td><td>学習済みの方策・価値で探索を軽くする</td></tr>
+  </table></div>
+
+  <h2 id="trend">ここ 2〜3 年の流れ</h2>
+  <ul>
+    <li><b>専用の学習・探索が LLM より強い</b>：2025 年の大規模なコンペでは、上位は強化学習や MCTS を使う専用のエージェントで、汎用の LLM は大きく差をつけられました。</li>
+    <li><b>人間の対戦記録から学ぶ</b>：観戦ログから「片方のプレイヤーから見た視点」を復元し、オフライン強化学習で大きな Transformer を学習する方法が、探索なしで人間の上位 10% に届きました。</li>
+    <li><b>LLM は探索の部品として</b>：LLM を候補手の提案・相手の予測・局面評価に使い、探索の枠組みの中に置くと、LLM 単体より強くなります。</li>
+    <li><b>隠し情報の探索の一般化</b>：共通知識の計算を避けた部分ゲーム解法や、自己対戦の学習とテスト時の探索を組み合わせる手法で、隠し情報の大きいボードゲームでも人間のトップを上回る結果が出ました。</li>
+  </ul>
+
+  <h2 id="rpg">対戦型 RPG のバトル</h2>
+
+  <article class="paper">
+    <h3>The PokeAgent Challenge: Competitive and Long-Context Learning at Scale</h3>
+    <div class="meta">Seth Karten, Jake Grigsby ほか（31 名） · 2026 · NeurIPS 2025 Competition Track · <a href="https://arxiv.org/abs/2603.15563">arXiv:2603.15563</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>対戦型 RPG を題材にしたベンチマークです。対戦の部門（隠し情報の下での戦略）と、RPG を長時間プレイする部門の 2 つがあります。対戦の部門には 2,000 万件を超える対戦の軌跡と、手書き・強化学習・LLM のベースラインが付きます。NeurIPS 2025 のコンペには 100 を超えるチームが参加しました。結果は、汎用の LLM、専用の強化学習エージェント、人間のトップの間に大きな差があり、上位は強化学習か MCTS を使っていました。対戦の強さは、既存の LLM ベンチマークの成績とほとんど相関しないことも示されました。</dd>
+      <dt>使える点</dt>
+      <dd>設計書の方針「専用の AI を主にし、LLM は外側に置く」の根拠です。上位の探索型エージェントが使ったルート並列 MCTS と、ダメージ乱数のグループ化は GameMind に取り入れ済みです。</dd>
+      <dt>違い</dt>
+      <dd>ベンチマークは特定のゲームの実物のシミュレータに依存します。GameMind は任意のゲームのルールを C# で書く汎用の基盤で、学習データも自分のゲームから作ります。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>Human-Level Competitive Pokémon via Scalable Offline Reinforcement Learning with Transformers（Metamon）</h3>
+    <div class="meta">Jake Grigsby, Yuqi Xie, Justin Sasek, Steven Zheng, Yuke Zhu · 2025 · RLC 2025（Reinforcement Learning Journal） · <a href="https://arxiv.org/abs/2504.04395">arXiv:2504.04395</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>観戦者向けの対戦記録から、各プレイヤーから見えていた情報だけを復元し、10 年分を超える人間の対戦を学習データにしました。最大 2 億パラメータの Transformer を模倣学習とオフライン強化学習で学習し、対戦の履歴を系列として読むことで、相手に応じて戦い方を変えます。探索は一切使わずに、LLM エージェントや強い探索エンジンを上回り、匿名のオンライン対戦で人間の上位 10% に入りました。</dd>
+      <dt>使える点</dt>
+      <dd>GameMind の <code>gamemind offline</code>（模倣 → AWR などのオフライン強化学習 → 自己対戦での追加学習）と、Transformer に観測の履歴をトークンで入れる設計は、この研究を参考にしました。探索なしの「方策だけ」のモードも端末の負荷を下げたいときに使えます。</dd>
+      <dt>違い</dt>
+      <dd>大量の人間のログが前提です。新作のゲームにはログがないので、GameMind は自己対戦を主に、ログは集まり次第足す順序にしています。モデルの大きさも、端末で動かす GameMind の想定（数百 KB〜数 MB）とは桁が違います。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>PokéChamp: an Expert-level Minimax Language Agent</h3>
+    <div class="meta">Seth Karten, Andy Luu Nguyen, Chi Jin · 2025 · ICML 2025（PMLR 267） · <a href="https://arxiv.org/abs/2503.04094">arXiv:2503.04094</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>minimax 探索の 3 か所に LLM を入れます。自分の候補手の提案、相手の行動の予測、局面の価値の見積もりです。相手のモデル化には、300 万件を超える実際の対戦から得た行動の頻度を使います。80 億パラメータの公開 LLM でも、GPT-4o を使った以前の最強の LLM エージェントに 64% 勝ち、オンラインのレートで人間の上位 10〜30% に相当しました。</dd>
+      <dt>使える点</dt>
+      <dd>「LLM は探索の部品として使う」という形は、GameMind の <code>LlmActionAdvisor</code>（候補の手と事前確率の助言）とそのまま対応します。相手の構成を統計からもっともらしくサンプリングする考え方は、信念モデル（<code>IBeliefModel</code>）に取り入れました。</dd>
+      <dt>違い</dt>
+      <dd>PokéChamp は探索の内側で LLM を何度も呼びます。GameMind は待ち時間と再現性のため、LLM を探索のループに入れず、応答をキャッシュして事前確率に混ぜるだけにしています。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>VGC-Bench: Towards Mastering Diverse Team Strategies in Competitive Pokémon</h3>
+    <div class="meta">Cameron Angliss, Jiaxun Cui, Jiaheng Hu, Arrasy Rahman, Peter Stone · 2025（v3 は 2026） · AAMAS 2026 · <a href="https://arxiv.org/abs/2506.10326">arXiv:2506.10326</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>2 体ずつ場に出すダブルバトルの形式で、「どんなチームを使っても、どんなチームが相手でも戦える方策」を作れるかを測るベンチマークです。マルチエージェントの環境への統合、70 万件を超える人間の対戦記録、各種のベースラインを提供します。1 つのチームに絞れば既存の手法でも強くなりますが、多数のチームに汎化させると性能が大きく落ちることを示しました。チームの組み立ては未解決の課題として残しています。</dd>
+      <dt>使える点</dt>
+      <dd>GameMind のリーグ学習で「相手の構成（チーム・デッキ）を多様にサンプリングする」設定を持たせた根拠です。<code>explain --variant</code> のように初期の構成を変えて評価する習慣も大事です。</dd>
+      <dt>違い</dt>
+      <dd>GameMind のコマンドバトルのサンプルは 3 対 3 のシングル形式で、構成の幅も小さいため、この規模の汎化の問題はまだ扱っていません。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>Winning at Pokémon Random Battles Using Reinforcement Learning</h3>
+    <div class="meta">Jett Wang（指導：Joshua Tenenbaum） · 2024 · MIT の学位論文 · <a href="https://dspace.mit.edu/handle/1721.1/153888">DSpace@MIT</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>自己対戦のデータで PPO（actor-critic）のネットを学習し、対戦中はそのネットで MCTS を導きます。状態空間の大きさ・乱数・部分観測という難しさに対して、ランダムなチームで戦う形式の公式のランキングで最高 8 位（レート 1693）に達しました。</dd>
+      <dt>使える点</dt>
+      <dd>「学習したネット＋探索」が同時手番・隠し情報のバトルでも効くことの実例で、GameMind の基本の構成（自己対戦で学習したネットを MCTS の評価器に使う）と同じ方向です。</dd>
+      <dt>違い</dt>
+      <dd>学習は PPO で、GameMind は AlphaZero 型（探索の結果を方策の教師にする）です。GameMind ではネットの学習と探索が同じ目標を共有するため、少ない探索回数でも方策がよくなります。</dd>
+    </dl>
+  </article>
+
+  <h2 id="llm">LLM エージェント</h2>
+
+  <article class="paper">
+    <h3>PokéLLMon: A Human-Parity Agent for Pokémon Battles with Large Language Models</h3>
+    <div class="meta">Sihao Hu, Tiansheng Huang, Ling Liu · 2024 · arXiv プレプリント · <a href="https://arxiv.org/abs/2402.01118">arXiv:2402.01118</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>LLM に対戦をさせる初期の代表的な研究です。対戦の結果を文脈に戻して次の判断を直す工夫、外部の知識（技やタイプの相性）を取り込む工夫、慌てて交代をくり返さないよう判断をそろえる工夫の 3 つを入れました。人間とのオンライン対戦で約半分勝ちましたが、消耗戦やだまし討ちに弱いことも報告されています。</dd>
+      <dt>使える点</dt>
+      <dd>LLM が苦手なところ（長期の読み、相手の欺き）と得意なところ（知識、言葉での説明）の切り分けに役立ちます。GameMind が LLM を実況・解説（<code>LlmNarrator</code>）や方針（<code>LlmStrategist</code>）に限るのはこのためです。</dd>
+      <dt>違い</dt>
+      <dd>先読みを LLM に任せています。GameMind では先読みは常に MCTS が行います。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>Porimon: An LLM-Based Pokémon Battle Agent Enhanced by Long/Short-Term Knowledge Augmented Generation</h3>
+    <div class="meta">Dongyin Zhuo, Fengjunjie Pan, Nenad Petrovic, Alois Knoll · 2026 · FLLM 2026 · <a href="https://arxiv.org/abs/2609.32544">arXiv:2609.32544</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>追加の学習なしで LLM に対戦をさせる研究です。いまの対戦の過去の局面（短期）と、似た過去の対戦から作った経験の要約（長期）を検索して文脈に入れ、さらに正確なダメージ計算の外部 API を使えるようにしました。15,000 戦の総当たりで、以前の LLM エージェントや手書きの方針を上回りましたが、長期の知識の効果ははっきりしなかったと述べています。</dd>
+      <dt>使える点</dt>
+      <dd>正確な計算を LLM にさせず道具に任せると強くなる、という結果は、GameMind が LLM には探索の事実（勝率・読み筋）だけを渡し、計算をさせない設計と同じ考え方です。</dd>
+      <dt>違い</dt>
+      <dd>探索を持たない LLM 単体のエージェントで、強さは専用の AI に及びません。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>Large Language Models as Pokémon Battle Agents: Strategic Play and Content Generation</h3>
+    <div class="meta">Daksh Jain, Aarya Jain, Ashutosh Desai ほか（7 名） · 2025 · arXiv プレプリント（査読中） · <a href="https://arxiv.org/abs/2512.17308">arXiv:2512.17308</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>ターン制のバトルを自作し、複数の LLM に対戦させて、勝率・判断の待ち時間・相性の理解・トークンの効率を比べました。専用の学習なしでもゲームの相手として振る舞え、ゲームの内容（技など）の生成にも使えると結論しています。</dd>
+      <dt>使える点</dt>
+      <dd>判断の待ち時間とトークンの量を測っている点が、ゲームに LLM を組み込むときの見積もりの参考になります。GameMind では <code>CachingLlmClient</code> で応答を記録・再生して、本番の呼び出しを減らせます。</dd>
+      <dt>違い</dt>
+      <dd>強さの面では探索を持つ AI と比べていません。</dd>
+    </dl>
+  </article>
+
+  <h2 id="imperfect">隠し情報の探索と学習</h2>
+
+  <article class="paper">
+    <h3>Scalable Decision Making for Games of Imperfect Information（Ataraxos）</h3>
+    <div class="meta">Samuel Sokota, Eugene Vinitsky, Hengyuan Hu, Zhiyuan Fan, J. Zico Kolter ほか · 2025（v2 は 2026） · arXiv プレプリント · <a href="https://arxiv.org/abs/2511.07312">arXiv:2511.07312</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>自己対戦の強化学習と、テスト時（対局中）の探索を、隠し情報のゲーム向けの一般的な手法として組み合わせました。駒の正体が隠された陣取りのボードゲームで、最も実績のある人間のプレイヤーに大差で勝ち、以前の取り組みよりはるかに少ない計算とデータで達成したと述べています。同じ手法で、その短縮版、協力型のカードゲーム、3 人のカードゲームでも最高水準の AI を作りました。初版の題名は「Superhuman AI for Stratego Using Self-Play Reinforcement Learning and Test-Time Search」です。</dd>
+      <dt>使える点</dt>
+      <dd>「学習した方策を土台に、対局中に探索で直す」という構成は、GameMind の学習済みネット＋MCTS と同じ形で、隠し情報の大きいゲームでも工業的な予算なしに効くことを示しています。</dd>
+      <dt>違い</dt>
+      <dd>GameMind の隠し情報の探索は決定化（ISMCTS）で、相手が自分の情報を推測することまでは厳密に扱いません。理論的な保証のある探索は今後の候補です。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>General search techniques without common knowledge for imperfect-information games, and application to superhuman Fog of War chess（Obscuro）</h3>
+    <div class="meta">Brian Hu Zhang, Tuomas Sandholm · 2025 · ICLR 2026 · <a href="https://arxiv.org/abs/2506.01242">arXiv:2506.01242</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>隠し情報のゲームの部分ゲーム解法は、「全員が知っていることの集合（共通知識）」を扱うのが普通ですが、自分の駒の周りしか見えないチェスでは、この集合が天文学的に大きくなります。共通知識を使わずに済む探索の技術を一般化し、そのチェスで初めて人間のトップを上回る AI を作りました（トップの人間に 20 戦 16 勝）。</dd>
+      <dt>使える点</dt>
+      <dd>GameMind の README の「今後」に挙げている「Obscuro 型の手法による不完全情報の探索の強化」の元の研究です。相手の技構成が見えないバトルのように、隠し情報の大きいゲームに効く可能性があります。</dd>
+      <dt>違い</dt>
+      <dd>計算が重く、端末で 1 手数十〜数百ミリ秒で動かす GameMind の想定には、そのままでは合いません。0.1 では実装していません。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>Test-time Reinforcement Learning in Imperfect Information Games</h3>
+    <div class="meta">Ondrej Kubicek, Viliam Lisý, Tuomas Sandholm · 2026 · arXiv プレプリント · <a href="https://arxiv.org/abs/2608.30635">arXiv:2608.30635</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>隠し情報のゲームでの対局中の探索（部分ゲームを解き直す）を、表形式の計算ではなく強化学習で行う方法です。部分ゲームの作り方をサンプリングの変更とニューラルな方策で表し、正則化した方策勾配法なら、対局中の学習で元の戦略より悪くなりにくいことを証明しました。小さいゲームと大きいゲームの両方で、対局中の追加の学習が元の戦略を大きく改善することが多かったと述べています。</dd>
+      <dt>使える点</dt>
+      <dd>学習済みのネットを対局中に少しだけ直す、という考え方は、GameMind の pure C# の自動微分があれば端末でも試せる余地があります。</dd>
+      <dt>違い</dt>
+      <dd>GameMind は対局中に重みを更新せず、探索だけで改善します。</dd>
+    </dl>
+  </article>
+
+  <h2 id="cards">カードゲーム</h2>
+
+  <article class="paper">
+    <h3>Unsound Search with Policy and Value Networks in Legends of Code and Magic</h3>
+    <div class="meta">Dustin Rubin · 2026 · arXiv プレプリント · <a href="https://arxiv.org/abs/2609.06816">arXiv:2609.06816</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>研究用のカード対戦ゲームで、方策と価値のネットを準優勝のエージェントの模倣で初期化し、相手のデッキの事前分布からサンプルした「ありうる世界」で探索します。理論的には正しくない（unsound）探索ですが、探索なしだと 26.8% だった勝率が、探索で 24.6 ポイント上がり、優勝エージェントとほぼ互角（10,000 戦で 51.35%）になりました。最善応答による攻撃にも、優勝エージェントより強いと報告しています。</dd>
+      <dt>使える点</dt>
+      <dd>相手の見えない情報を事前分布からサンプルして決定化する方法は、GameMind の信念モデル（<code>IBeliefModel</code>）＋決定化と同じです。理論的な保証がなくても実戦で大きく効く、という結果は GameMind の方針の後押しになります。</dd>
+      <dt>違い</dt>
+      <dd>小さな研究用ゲームでの単著の報告で、規模の大きいゲームでの検証はまだです。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>Mastering Strategy Card Game (Hearthstone) with Improved Techniques</h3>
+    <div class="meta">Changnan Xiao, Yongxin Zhang, Xuefeng Huang, Qinhan Huang, Jie Chen ほか · 2023 · IEEE CoG 2023 · <a href="https://arxiv.org/abs/2303.05197">arXiv:2303.05197</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>デッキ構築と対戦をまとめて扱う方策を、楽観的な Smooth Fictitious Play（相手の過去の戦略の混合に対する最善応答をくり返す方法の改良）で学習しました。前作（下の研究）の手法を、ルールがより複雑な市販のカードゲームに広げ、国内の上位プレイヤーに 5 番勝負で全勝しました。</dd>
+      <dt>使える点</dt>
+      <dd>相手のモデルを過去の自分の集団からサンプルして学習する考え方は、GameMind のリーグ学習（過去のモデルとも対戦させる）と同じ系統です。</dd>
+      <dt>違い</dt>
+      <dd>対局中の探索を使わず、方策ネットだけで打ちます。GameMind は探索を中心に置きます。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>Mastering Strategy Card Game (Legends of Code and Magic) via End-to-End Policy and Optimistic Smooth Fictitious Play</h3>
+    <div class="meta">Wei Xi ほか · 2023 · arXiv プレプリント（COG2022 コンペの優勝手法） · <a href="https://arxiv.org/abs/2303.04096">arXiv:2303.04096</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>カードの選択と対戦という複数の段階を 1 つの方策で扱い、2 人ゼロ和の大きなゲームでナッシュ均衡に近づく楽観的な Smooth Fictitious Play を提案しました。深層強化学習を部分問題の解法に使い、相手のモデルをサンプリングして学習します。コンペの 2 部門で優勝しました。</dd>
+      <dt>使える点</dt>
+      <dd>「デッキを組む段階」と「戦う段階」を 1 つの学習で扱う発想は、構成の選択があるゲームに GameMind を使うときの参考になります。</dd>
+      <dt>違い</dt>
+      <dd>GameMind は構成の選択の学習を持っていません（構成は <code>--variant</code> などで与える）。</dd>
+    </dl>
+  </article>
+
+  <h2 id="simul">同時手番・その他</h2>
+
+  <article class="paper">
+    <h3>Simultaneous AlphaZero: Extending Tree Search to Markov Games</h3>
+    <div class="meta">Tyler Becker, Zachary Sunberg · 2025（v2 は 2026） · arXiv プレプリント · <a href="https://arxiv.org/abs/2512.12486">arXiv:2512.12486</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>両者が同時に行動する 2 人ゼロ和のゲームに AlphaZero を広げました。木の各点を行列ゲームとみなして Regret Matching で解き、学習した価値で深さを打ち切り、学習した後悔と平均戦略で各点の解法を温めて始めます。誤差の伝わり方と、有限時間での近似均衡の保証を示しました。追跡・回避の問題などで、学習で導いた探索が導かない探索を上回りました。</dd>
+      <dt>使える点</dt>
+      <dd>GameMind の同時手番の探索（Regret Matching、事前確率を使う Decoupled PUCT）に、学習した後悔や平均戦略で初期化する工夫を足せる可能性があります。レーン攻城戦の実験では、事前確率を使う Decoupled PUCT が 20 戦 20 勝、Regret Matching が 16 勝でした。</dd>
+      <dt>違い</dt>
+      <dd>決定的で完全情報の連続状態のゲームが対象で、隠し情報や乱数は扱っていません。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>Superhuman AI for Generals.io Using Self-Play Reinforcement Learning</h3>
+    <div class="meta">Matej Straka, Viliam Lisý, Martin Schmid · 2026 · arXiv プレプリント · <a href="https://arxiv.org/abs/2606.23348">arXiv:2606.23348</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>霧に覆われた格子の上で陣地を取り合う、テンポの速いオンライン対戦ゲームの AI です。勝敗だけを報酬にした素朴な方策勾配の自己対戦で、リーグも報酬の設計も人間のデータも使わずに Transformer を学習しました。重みの指数移動平均（EMA）のほうが本番の方策として強いこと、利得の大きいサンプルだけで学習すると 1 反復のコストが半分になることを示しました。公開のランキングで 2 か月間 1 位を保ち、最も強い人間 2 人にも大きく勝ち越しました。</dd>
+      <dt>使える点</dt>
+      <dd>GameMind の学習にも EMA があり、本番のモデルに EMA の重みを使う判断の裏づけになります。連続的に流れるゲーム（レーン攻城戦など）の学習の参考にもなります。</dd>
+      <dt>違い</dt>
+      <dd>GPU 上の高速なシミュレータ（毎秒 4,000 万フレーム超）が前提です。GameMind の学習は CPU で、探索を使う AlphaZero 型です。</dd>
+    </dl>
+  </article>
+
+  <article class="paper">
+    <h3>Student of Games: A unified learning algorithm for both perfect and imperfect information games</h3>
+    <div class="meta">Martin Schmid ほか · 2023 · Science Advances · <a href="https://arxiv.org/abs/2112.03178">arXiv:2112.03178</a></div>
+    <dl>
+      <dt>要点</dt>
+      <dd>導かれた探索、自己対戦の学習、ゲーム理論の推論を 1 つのアルゴリズムにまとめ、チェス・囲碁（完全情報）とポーカー・追跡型のボードゲーム（隠し情報）の両方で強い成績を出しました。計算と表現力を増やせば完全な戦略に近づくことも証明しています。</dd>
+      <dt>使える点</dt>
+      <dd>完全情報と隠し情報を同じ枠組みで扱う、という GameMind の目標と同じ方向の研究です。</dd>
+      <dt>違い</dt>
+      <dd>完全情報のゲームでは専用の AI より弱く、隠し情報がさらに大きいゲームでは苦しいとされます。GameMind はゲームの性質ごとに探索の部品を選べるようにしています。</dd>
+    </dl>
+  </article>
+
+  <h2 id="classic">古典（短く）</h2>
+  <p>GameMind の探索の部品の元になった研究です。</p>
+  <div class="table-wrap"><table>
+    <tr><th>論文</th><th>要点と GameMind での扱い</th></tr>
+    <tr><td><a href="https://doi.org/10.1109/TCIAIG.2012.2200894">Information Set Monte Carlo Tree Search</a><br><span class="small muted">Cowling, Powley, Whitehouse · IEEE TCIAIG 2012</span></td><td>見えない情報をシミュレーションごとに決定化し、同じ情報集合を 1 つのノードで共有する ISMCTS。GameMind の隠し情報の探索の基本。</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/1310.8613">Convergence of Monte Carlo Tree Search in Simultaneous Move Games</a><br><span class="small muted">Lisý, Kovařík, Lanctot, Bošanský · NeurIPS 2013</span></td><td>同時手番の MCTS で、Regret Matching などの選び方なら均衡に収束することを示した。GameMind の同時手番の探索の根拠。</td></tr>
+    <tr><td><a href="https://proceedings.neurips.cc/paper_files/paper/2007/hash/08d98638c6fcd194a4b1e6992063e944-Abstract.html">Regret Minimization in Games with Incomplete Information</a><br><span class="small muted">Zinkevich, Johanson, Bowling, Piccione · NeurIPS 2007</span></td><td>CFR。情報集合ごとに後悔を最小化して均衡に近づく、ポーカー AI の基礎。</td></tr>
+    <tr><td><a href="https://proceedings.neurips.cc/paper_files/paper/2009/hash/00411460f7c92d2124a67ea0f4cb5f85-Abstract.html">Monte Carlo Sampling for Regret Minimization in Extensive Games</a><br><span class="small muted">Lanctot, Waugh, Zinkevich, Bowling · NeurIPS 2009</span></td><td>MCCFR。ゲーム木の一部だけをサンプルして CFR を回す。GameMind の MCCFR の元。</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/1809.04040">Solving Imperfect-Information Games via Discounted Regret Minimization</a><br><span class="small muted">Brown, Sandholm · AAAI 2019</span></td><td>Discounted CFR。古い反復の後悔を割り引いて収束を速める。GameMind の MCCFR で使用。</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2007.13544">Combining Deep Reinforcement Learning and Search for Imperfect-Information Games</a><br><span class="small muted">Brown, Bakhtin, Lerer, Gong · NeurIPS 2020</span></td><td>ReBeL。信念の状態の上で AlphaZero 型の学習と探索を行う。隠し情報での「学習＋探索」の先駆け。</td></tr>
+    <tr><td><a href="https://arxiv.org/abs/2206.15378">Mastering the Game of Stratego with Model-Free Multiagent Reinforcement Learning</a><br><span class="small muted">Perolat ほか · Science 2022</span></td><td>DeepNash。探索なしで、正則化したダイナミクス（R-NaD）による自己対戦で隠し情報の大きいゲームの均衡に近づいた。</td></tr>
+  </table></div>
+
+  <h2 id="gamemind">GameMind への示唆</h2>
+  <p>調べた研究から、GameMind の今後の候補を挙げます（未実装のものを含みます）。</p>
+  <div class="table-wrap"><table>
+    <tr><th>候補</th><th>根拠</th><th>状態</th></tr>
+    <tr><td>LLM を探索の外側（遅い層）に置く</td><td>PokeAgent Challenge・PokéChamp・Porimon</td><td><span class="tag">実装済み</span> M8 の Llm 層</td></tr>
+    <tr><td>ルート並列・乱数のグループ化</td><td>PokeAgent Challenge の上位の探索型エージェント</td><td><span class="tag">実装済み</span></td></tr>
+    <tr><td>プレイログからのオフライン学習と履歴のトークン</td><td>Metamon</td><td><span class="tag">実装済み</span> <code>gamemind offline</code></td></tr>
+    <tr><td>相手の構成を多様にするリーグ</td><td>VGC-Bench・カードゲームの Fictitious Play</td><td><span class="tag">実装済み</span></td></tr>
+    <tr><td>学習した後悔・平均戦略で同時手番の探索を初期化</td><td>Simultaneous AlphaZero</td><td><span class="tag warm">候補</span></td></tr>
+    <tr><td>共通知識を使わない隠し情報の探索</td><td>Obscuro・Ataraxos</td><td><span class="tag warm">候補</span> README の「今後」</td></tr>
+    <tr><td>対局中の追加の学習</td><td>Test-time RL</td><td><span class="tag warm">候補</span></td></tr>
+  </table></div>
+</main>
+
+<footer class="site-footer">
+  <div class="inner">
+    <span>GameMind · MIT License © GameMind contributors</span>
+    <a href="https://github.com/kaichan1224/GameMind/blob/main/docs/design/GameMind-design.html">設計書（根拠となる研究）</a>
+  </div>
+</footer>
+</body>
+</html>
