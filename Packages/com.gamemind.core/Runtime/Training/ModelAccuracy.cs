@@ -153,11 +153,12 @@ namespace GameMind.Training
             var binPred = new double[bins];
             var binActual = new double[bins];
             var phCount = new int[3];
+            var phPolicy = new int[3];
             var phTop1 = new int[3];
             var phDecided = new int[3];
             var phWinner = new int[3];
             var phBrier = new double[3];
-            int top1 = 0, top3 = 0, decided = 0, winner = 0;
+            int top1 = 0, top3 = 0, policyCount = 0, decided = 0, winner = 0;
             double ce = 0, brier = 0;
 
             var all = new int[n];
@@ -175,21 +176,28 @@ namespace GameMind.Training
                     if (logits[j] > mx) mx = logits[j];
                     if (bestT < 0 || target[j] > target[bestT]) bestT = j;
                 }
-                double z = 0;
-                for (int j = 0; j < mask.Length; j++) if (mask[j] != 0) z += Math.Exp(logits[j] - mx);
-                double logZ = Math.Log(z) + mx;
-                double tsum = 0, cross = 0;
-                int rank = 0;
-                for (int j = 0; j < mask.Length; j++)
+                // 合法手がない・方策の教師が空の局面は方策の指標から除く（価値の指標には数える）
+                bool hasPolicy = bestT >= 0 && target[bestT] > 0;
+                bool hit1 = false;
+                if (hasPolicy)
                 {
-                    if (mask[j] == 0) continue;
-                    if (logits[j] > logits[bestT]) rank++;
-                    if (target[j] > 0) { tsum += target[j]; cross -= target[j] * (logits[j] - logZ); }
+                    double z = 0;
+                    for (int j = 0; j < mask.Length; j++) if (mask[j] != 0) z += Math.Exp(logits[j] - mx);
+                    double logZ = Math.Log(z) + mx;
+                    double tsum = 0, cross = 0;
+                    int rank = 0;
+                    for (int j = 0; j < mask.Length; j++)
+                    {
+                        if (mask[j] == 0) continue;
+                        if (logits[j] > logits[bestT]) rank++;
+                        if (target[j] > 0) { tsum += target[j]; cross -= target[j] * (logits[j] - logZ); }
+                    }
+                    ce += cross / tsum;
+                    policyCount++;
+                    hit1 = rank == 0;
+                    if (hit1) top1++;
+                    if (rank < 3) top3++;
                 }
-                if (tsum > 0) ce += cross / tsum;
-                bool hit1 = rank == 0, hit3 = rank < 3;
-                if (hit1) top1++;
-                if (hit3) top3++;
 
                 double p = Math.Max(0, Math.Min(1, (value + 1) * 0.5));
                 double outcome = (buffer.ZSpan(s)[0] + 1) * 0.5;
@@ -205,6 +213,7 @@ namespace GameMind.Training
 
                 int phase = Math.Min(2, buffer.Ply(s) * 3 / Math.Max(1, length[s]));
                 phCount[phase]++;
+                if (hasPolicy) phPolicy[phase]++;
                 if (hit1) phTop1[phase]++;
                 if (isDecided) { phDecided[phase]++; if (right) phWinner[phase]++; }
                 phBrier[phase] += err;
@@ -231,7 +240,7 @@ namespace GameMind.Training
                 {
                     Phase = names[k],
                     Count = phCount[k],
-                    PolicyTop1 = phCount[k] > 0 ? phTop1[k] / (double)phCount[k] : double.NaN,
+                    PolicyTop1 = phPolicy[k] > 0 ? phTop1[k] / (double)phPolicy[k] : double.NaN,
                     WinnerAccuracy = phDecided[k] > 0 ? phWinner[k] / (double)phDecided[k] : double.NaN,
                     Brier = phCount[k] > 0 ? phBrier[k] / phCount[k] : double.NaN,
                 });
@@ -240,9 +249,9 @@ namespace GameMind.Training
             {
                 Samples = n,
                 Games = games.Count,
-                PolicyTop1 = n > 0 ? top1 / (double)n : double.NaN,
-                PolicyTop3 = n > 0 ? top3 / (double)n : double.NaN,
-                PolicyCrossEntropy = n > 0 ? ce / n : double.NaN,
+                PolicyTop1 = policyCount > 0 ? top1 / (double)policyCount : double.NaN,
+                PolicyTop3 = policyCount > 0 ? top3 / (double)policyCount : double.NaN,
+                PolicyCrossEntropy = policyCount > 0 ? ce / policyCount : double.NaN,
                 WinnerAccuracy = decided > 0 ? winner / (double)decided : double.NaN,
                 Brier = n > 0 ? brier / n : double.NaN,
                 CalibrationError = n > 0 ? ece / n : double.NaN,

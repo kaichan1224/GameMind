@@ -200,10 +200,17 @@ namespace GameMind.Samples.Training
         /// <inheritdoc />
         public override GomokuState CreateInitialState(IRng rng) => GomokuState.Create(BoardSize);
 
-        /// <inheritdoc />
-        public override NetworkConfig CreateNetworkConfig() => Network == "resnet"
-            ? NetworkConfig.ResNet(encoder.Shape, space.Size, 2, Channels, Blocks)
-            : NetworkConfig.ResMlp(encoder.Shape, space.Size, 2, Channels, Blocks);
+        /// <summary>
+        /// 既定のネット。ResNet の方策ヘッドは全畳み込み（行動 = 盤のマス）：15×15 の模倣学習 1 エポックで、全結合の方策ヘッドより
+        /// 手の一致率が 12.8 % → 46.5 %、パラメータは 26 % 少ない（docs/design/model-architecture.md）。保存済みのモデルは自分の構成で読むので影響しない。
+        /// </summary>
+        public override NetworkConfig CreateNetworkConfig()
+        {
+            if (Network != "resnet") return NetworkConfig.ResMlp(encoder.Shape, space.Size, 2, Channels, Blocks);
+            var c = NetworkConfig.ResNet(encoder.Shape, space.Size, 2, Channels, Blocks);
+            c.PolicyHead = PolicyHeadKind.Spatial;
+            return c;
+        }
 
         /// <inheritdoc />
         public override SearchConfig CreateSearchConfig() => new SearchConfig { UseSolver = true, GumbelSampledActions = 16 };

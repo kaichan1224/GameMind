@@ -138,7 +138,8 @@ flowchart LR
 
 ```bash
 dotnet tool install -g GameMind.Cli
-gamemind train   --rules MyGame.Training.dll --out runs/v1 --minutes 30
+gamemind network --rules MyGame.Training.dll --network medium --compare
+gamemind train   --rules MyGame.Training.dll --out runs/v1 --minutes 30 --network '{"size":"small","blocks":8}'
 gamemind arena   --rules MyGame.Training.dll --a runs/v1/model.gmm --b mcts --sims 200 --games 200
 gamemind export  runs/v1/model.gmm --rules MyGame.Training.dll --precision fp16 --out Assets/AI/model.gmm
 gamemind verify  Assets/AI/model.gmm --rules MyGame.Training.dll
@@ -151,6 +152,8 @@ gamemind dashboard --run runs/v1 --watch 60
 `--rules` には、`GameDefinition`（ルール・エンコーダ・行動空間）を含む DLL か、組み込みのサンプル（`tictactoe`・`gomoku`・`battle`・`lanes`）を指定します。
 
 学習の補助ツール：`train --snapshot-every 2 --validation val.gmr` は区切りごとのモデルを `runs/v1/models/` に残し、検証用の対局で精度を測ります。`gamemind models --run runs/v1 --promote best` はスナップショットの一覧を出し、最良のものを `best.gmm` にコピーします。`gamemind accuracy --rules ... --model ... --data val.gmr` は手の一致率（top-1・top-3）、勝敗の的中率、Brier スコア、勝率予測の較正表、序盤・中盤・終盤ごとの精度を出します。`gamemind dashboard --run runs/v1 --watch 60` は学習曲線・精度の推移・較正の図・モデル台帳をまとめた単体の `dashboard.html` を書き出します。
+
+ネットの構成：`--network`（`train`・`offline`・`distill`）と設定ファイルの `"network"` は、ゲームの既定の構成に**書いた項目だけを重ねます**。入力の形・行動の数・補助ヘッドはゲームで決まるので書かなくてよく、大きさの名前（`tiny`・`small`・`medium`・`large`）も使えます。`gamemind network --rules ... --network ... --compare` は、決まった構成・パラメータ数・推論時間と、大きさごとの比較を出します。項目の書き間違いはエラーになります。選び方は [docs/design/model-architecture.md](docs/design/model-architecture.md) を参照してください。
 
 ## サンプル
 

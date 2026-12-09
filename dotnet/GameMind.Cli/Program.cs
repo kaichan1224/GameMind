@@ -30,6 +30,7 @@ namespace GameMind.Cli
             new TrainCommand(),
             new OfflineCommand(),
             new DistillCommand(),
+            new NetworkCommand(),
             new ArenaCommand(),
             new LanesCommand(),
             new AccuracyCommand(),

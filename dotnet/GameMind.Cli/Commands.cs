@@ -19,7 +19,8 @@ namespace GameMind.Cli
         public string Summary => "自己対戦で学習する（チェックポイントから自動で再開）";
 
         public string Usage => @"gamemind train --rules <game> --out <dir> [options]
-  --config <train.json>     パイプラインの設定（PipelineConfig の JSON。""network"" にネットの構成も書ける）
+  --config <train.json>     パイプラインの設定（PipelineConfig の JSON。""network"" にネットの構成も書ける。ゲームの既定に重なる）
+  " + NetworkSpec.Help + @"
   --settings <json>         ゲームの設定（例: {""boardSize"": 9}）
   --iterations <n>          反復数（既定 10。再開時は合計の反復数）
   --minutes <m>             この時間を超えたら反復の区切りで止める
@@ -78,6 +79,7 @@ namespace GameMind.Cli
                 int snapshotEvery = args.GetInt("snapshot-every", 0);
                 string validationPath = args.Get("validation");
                 string init = args.Get("init");
+                string networkSpec = args.Get("network");
                 bool fresh = args.GetBool("fresh", false);
                 args.Get("rules"); args.Get("settings"); args.Get("game");
                 args.WarnUnused();
@@ -90,17 +92,19 @@ namespace GameMind.Cli
                     {
                         pipeline = AlphaZeroPipeline<TState, TAction>.Resume(game, ckpt);
                         Override(pipeline.Config);
+                        if (networkSpec != null) log.Line("--network is ignored when resuming (the checkpoint keeps its network; use --fresh to start over)");
                         log.Line($"resumed from {ckpt} at iteration {pipeline.Iteration}");
                     }
                     else
                     {
-                        NetworkConfig netConfig = json?.Get("network") != null ? NetworkConfig.FromJson(json.Get("network")) : null;
                         Network initial = null;
                         if (init != null)
                         {
                             initial = Models.LoadModel(game, init).Network;
                             log.Line($"initial weights from {init}");
                         }
+                        // ネットの構成：ゲームの既定（--init があればその構成）に、設定ファイルの "network" と --network を重ねる
+                        NetworkConfig netConfig = NetworkSpec.Resolve(initial?.Config ?? game.CreateNetworkConfig(), json?.Get("network"), networkSpec);
                         pipeline = new AlphaZeroPipeline<TState, TAction>(game, config, netConfig, initial);
                     }
                     sp = pipeline.Config.SelfPlay;
@@ -325,6 +329,7 @@ namespace GameMind.Cli
         public string Usage => @"gamemind distill --rules <game> --teacher <model.gmm> --out <student.gmm> [options]
   --kind resmlp|resnet|transformer   生徒の種類（既定は教師と同じ）
   --width <n> --blocks <n>           生徒の幅とブロック数（既定 教師の半分の幅、ブロック数 2）
+  --network <spec>                   生徒の構成をさらに重ねる（大きさの名前か JSON。--kind・--width・--blocks の後に効く）
   --games <n>                        局面を集める自己対戦の対局数（既定 200）
   --sims <n>                         局面を集める探索回数（既定 32）
   --steps <n> --batch <n> --lr <x> --temperature <x>
@@ -355,6 +360,7 @@ namespace GameMind.Cli
                 int threads = args.GetInt("threads", 4);
                 ulong seed = (ulong)args.GetInt("seed", 1);
                 int evalGames = args.GetInt("eval-games", 0);
+                string networkSpec = args.Get("network");
                 var dc = new DistillConfig
                 {
                     Steps = args.GetInt("steps", 3000),
@@ -371,6 +377,7 @@ namespace GameMind.Cli
                 var positions = Distiller.CollectPositions(game, model, sp, games, seed, TrainingHeads.From(tc));
                 Console.WriteLine($"collected {positions.Count} positions from {games} teacher games in {sw.Elapsed.TotalSeconds:F1}s");
                 var studentConfig = Distiller.PrepareStudentConfig(tc, kind, width, blocks);
+                studentConfig = NetworkSpec.Resolve(studentConfig, null, networkSpec) ?? studentConfig;
                 sw.Restart();
                 var rep = Distiller.Distill(teacher, studentConfig, positions, dc, game.Symmetry, seed, Console.WriteLine);
                 Console.WriteLine($"teacher {rep.TeacherParameters:N0} params → student {rep.StudentParameters:N0} params ({kind} {width}x{blocks}); " +
@@ -405,7 +412,7 @@ namespace GameMind.Cli
   --filter-min-return <x>    filtered の結果の下限（既定 0：勝った側の手だけ）
   --awr-beta <x>             AWR の温度（既定 0.5）
   --epochs <n> --batch <n> --lr <x> --seed <n>
-  --network <json>           ネットの構成（既定はゲーム定義の構成）
+  --network <spec>           ネットの構成。ゲームの既定に重ねる（大きさの名前・JSON・JSON ファイル。gamemind network で確認）
   --init <model.gmm>         初期の重み
   --eval-games <n> --eval-sims <n>   学習後に純 MCTS と対戦（0 で無効）
 できたモデルは gamemind train --init <model.gmm> で自己対戦学習に引き継げる";
@@ -438,7 +445,7 @@ namespace GameMind.Cli
                 oc.Trainer.BatchSize = args.GetInt("batch", 128);
                 oc.Trainer.LearningRate = (float)args.GetDouble("lr", 2e-3);
                 ulong seed = (ulong)args.GetInt("seed", 1);
-                var netJson = GameLoader.LoadJson(args.Get("network"));
+                string networkSpec = args.Get("network");
                 string init = args.Get("init");
                 int evalGames = args.GetInt("eval-games", 0);
                 int evalSims = args.GetInt("eval-sims", 100);
@@ -456,7 +463,7 @@ namespace GameMind.Cli
                     games.AddRange(list);
                 }
                 if (header == null) throw new CliException("no .gmr files");
-                var netConfig = netJson != null ? NetworkConfig.FromJson(netJson) : game.CreateNetworkConfig();
+                var netConfig = NetworkSpec.Resolve(game.CreateNetworkConfig(), null, networkSpec) ?? game.CreateNetworkConfig();
                 TrainingHeads.AddTo(netConfig, game.AuxiliaryTargets);
                 var net = Network.Create(netConfig, seed);
                 if (init != null) AlphaZeroPipeline<TState, TAction>.CopyMatching(Models.LoadModel(game, init).Network, net);

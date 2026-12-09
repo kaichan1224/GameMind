@@ -139,7 +139,8 @@ flowchart LR
 
 ```bash
 dotnet tool install -g GameMind.Cli
-gamemind train   --rules MyGame.Training.dll --out runs/v1 --minutes 30
+gamemind network --rules MyGame.Training.dll --network medium --compare
+gamemind train   --rules MyGame.Training.dll --out runs/v1 --minutes 30 --network '{"size":"small","blocks":8}'
 gamemind arena   --rules MyGame.Training.dll --a runs/v1/model.gmm --b mcts --sims 200 --games 200
 gamemind export  runs/v1/model.gmm --rules MyGame.Training.dll --precision fp16 --out Assets/AI/model.gmm
 gamemind verify  Assets/AI/model.gmm --rules MyGame.Training.dll
@@ -152,6 +153,8 @@ gamemind dashboard --run runs/v1 --watch 60
 `--rules` takes the DLL with your `GameDefinition` (rules, encoder and action space), or a built-in sample: `tictactoe`, `gomoku`, `battle` or `lanes`.
 
 Training tools: `train --snapshot-every 2 --validation val.gmr` keeps a model per checkpoint under `runs/v1/models/` and measures it on held-out games. `gamemind models --run runs/v1 --promote best` lists the snapshots and copies the best one to `best.gmm`. `gamemind accuracy --rules ... --model ... --data val.gmr` reports move agreement (top-1/top-3), winner accuracy, Brier score, a calibration table for the win-rate prediction and a breakdown by game phase. `gamemind dashboard --run runs/v1 --watch 60` writes a self-contained `dashboard.html` with the learning curves, accuracy over time, the calibration chart and the model ledger.
+
+Network architecture: `--network` (`train`, `offline`, `distill`) and the `"network"` section of a config file are **merged onto the game's default network**; only the fields you write change. The input shape, action count and auxiliary heads come from the game, so you never write them, and size names (`tiny`, `small`, `medium`, `large`) are accepted. `gamemind network --rules ... --network ... --compare` prints the resolved network, its parameter count and inference time, and compares the sizes. Misspelled fields are rejected. See [docs/design/model-architecture.md](docs/design/model-architecture.md) (Japanese) for how to choose.
 
 ## Samples
 

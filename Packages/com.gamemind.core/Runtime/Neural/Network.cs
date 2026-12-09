@@ -26,6 +26,19 @@ namespace GameMind.Neural
         SeatRelative = 1,
     }
 
+    /// <summary>方策ヘッドの形式。</summary>
+    public enum PolicyHeadKind
+    {
+        /// <summary>全結合（ResNet は 1×1 畳み込みで <see cref="NetworkConfig.PolicyChannels"/> チャンネルにしてから全結合）。どんな行動空間にも使える。</summary>
+        Dense = 0,
+
+        /// <summary>
+        /// 全畳み込み（ResNet 専用）：1×1 畳み込みで 1 チャンネルにし、マスごとの値をそのままロジットにする。行動が盤のマスと 1 対 1
+        /// （方策の大きさ = 高さ × 幅、番号 = 行 × 幅 + 列）のゲーム向け。全結合の H·W × H·W の重みがなくなり、盤の位置によらない形を学べる。
+        /// </summary>
+        Spatial = 1,
+    }
+
     /// <summary>補助ヘッドの教師の種類。</summary>
     public enum AuxTargetKind
     {
@@ -103,8 +116,11 @@ namespace GameMind.Neural
         /// <summary>ResNet で何ブロックごとに Global Pooling Bias を入れるか（0 なら入れない）。</summary>
         public int GlobalPoolingInterval { get; set; } = 2;
 
-        /// <summary>ResNet の方策ヘッドの 1×1 畳み込みのチャンネル数。</summary>
+        /// <summary>ResNet の方策ヘッドの 1×1 畳み込みのチャンネル数（<see cref="PolicyHeadKind.Dense"/> のとき）。</summary>
         public int PolicyChannels { get; set; } = 2;
+
+        /// <summary>方策ヘッドの形式（既定は全結合）。</summary>
+        public PolicyHeadKind PolicyHead { get; set; } = PolicyHeadKind.Dense;
 
         /// <summary>価値ヘッドの隠れ幅。0 なら Width。</summary>
         public int ValueHidden { get; set; }
@@ -146,12 +162,15 @@ namespace GameMind.Neural
                     if (Input.Kind != EncoderShapeKind.Spatial) throw new ArgumentException("ResNet requires a Spatial input, got " + Input);
                     if (KernelSize < 1 || (KernelSize & 1) == 0) throw new ArgumentException("KernelSize must be odd");
                     if (PolicyChannels < 1) throw new ArgumentException("PolicyChannels must be positive");
+                    if (PolicyHead == PolicyHeadKind.Spatial && PolicySize != Input.Height * Input.Width)
+                        throw new ArgumentException("a Spatial policy head needs one action per board cell (policy size " + PolicySize + ", board " + Input.Height + "x" + Input.Width + ")");
                     break;
                 case NetworkKind.Transformer:
                     if (Input.Kind != EncoderShapeKind.Tokens) throw new ArgumentException("Transformer requires a Tokens input, got " + Input);
                     if (Heads < 1 || Width % Heads != 0) throw new ArgumentException("Width must be divisible by Heads");
                     break;
             }
+            if (PolicyHead == PolicyHeadKind.Spatial && Kind != NetworkKind.ResNet) throw new ArgumentException("a Spatial policy head requires a ResNet body");
             var names = new HashSet<string>();
             foreach (var a in AuxHeads) if (!names.Add(a.Name)) throw new ArgumentException("duplicate aux head name " + a.Name);
         }
@@ -173,6 +192,7 @@ namespace GameMind.Neural
             o.Set("kernelSize", KernelSize);
             o.Set("globalPoolingInterval", GlobalPoolingInterval);
             o.Set("policyChannels", PolicyChannels);
+            o.Set("policyHead", PolicyHead.ToString());
             o.Set("valueHidden", ValueHidden);
             var aux = JsonValue.NewArray();
             foreach (var a in AuxHeads)
@@ -183,8 +203,15 @@ namespace GameMind.Neural
             return o;
         }
 
-        /// <summary>JSON から読む。</summary>
+        /// <summary>JSON から読む（すべての項目がそろった完全な構成。既定に重ねるなら <see cref="FromJson(JsonValue, NetworkConfig)"/>）。</summary>
         public static NetworkConfig FromJson(JsonValue o)
+        {
+            var c = Read(o);
+            c.Validate();
+            return c;
+        }
+
+        private static NetworkConfig Read(JsonValue o)
         {
             if (o == null || o.Kind != JsonKind.Object) throw new FormatException("network config must be a JSON object");
             var c = new NetworkConfig
@@ -202,6 +229,7 @@ namespace GameMind.Neural
                 KernelSize = o.GetInt("kernelSize", 3),
                 GlobalPoolingInterval = o.GetInt("globalPoolingInterval", 2),
                 PolicyChannels = o.GetInt("policyChannels", 2),
+                PolicyHead = ParseEnum<PolicyHeadKind>(o.GetString("policyHead", "Dense"), "policyHead"),
                 ValueHidden = o.GetInt("valueHidden", 0),
             };
             var aux = o["auxHeads"];
@@ -213,6 +241,90 @@ namespace GameMind.Neural
                     c.AuxHeads.Add(new AuxHeadConfig(a.GetString("name", null), a.GetInt("size", 0),
                         ParseEnum<AuxTargetKind>(a.GetString("kind", "Categorical"), "auxHeads.kind"), (float)a.GetNumber("lossWeight", 1)));
                 }
+            }
+            return c;
+        }
+
+        /// <summary>大きさの目安（<see cref="ApplySize"/>）の名前。小さい順。</summary>
+        public static readonly string[] SizeNames = { "tiny", "small", "medium", "large" };
+
+        /// <summary>JSON の構成に書ける項目の名前（<see cref="FromJson(JsonValue, NetworkConfig)"/> は、これ以外の項目を書き間違いとして拒む）。</summary>
+        public static readonly string[] JsonFields =
+        {
+            "kind", "size", "input", "policySize", "playerCount", "valueHead", "width", "blocks", "hiddenWidth", "heads", "qkNorm",
+            "kernelSize", "globalPoolingInterval", "policyChannels", "policyHead", "valueHidden", "auxHeads",
+        };
+
+        /// <summary>
+        /// 胴体の種類ごとの大きさの目安を当てはめる（幅・ブロック数・Transformer のヘッド数）。size は <see cref="SizeNames"/> のどれか。
+        /// <list type="bullet">
+        /// <item>ResMLP：tiny 64×2、small 128×4、medium 256×6、large 512×8</item>
+        /// <item>ResNet：tiny 32ch×4、small 64ch×6、medium 96ch×10、large 128ch×15</item>
+        /// <item>Transformer：tiny 64 次元×2（4 ヘッド）、small 128×4（4）、medium 192×6（6）、large 256×8（8）</item>
+        /// </list>
+        /// </summary>
+        public void ApplySize(string size)
+        {
+            int i = Array.IndexOf(SizeNames, (size ?? "").ToLowerInvariant());
+            if (i < 0) throw new FormatException("unknown size '" + size + "' (" + string.Join(", ", SizeNames) + ")");
+            switch (Kind)
+            {
+                case NetworkKind.ResMlp:
+                    Width = new[] { 64, 128, 256, 512 }[i];
+                    Blocks = new[] { 2, 4, 6, 8 }[i];
+                    break;
+                case NetworkKind.ResNet:
+                    Width = new[] { 32, 64, 96, 128 }[i];
+                    Blocks = new[] { 4, 6, 10, 15 }[i];
+                    break;
+                default:
+                    Width = new[] { 64, 128, 192, 256 }[i];
+                    Blocks = new[] { 2, 4, 6, 8 }[i];
+                    Heads = new[] { 4, 4, 6, 8 }[i];
+                    break;
+            }
+        }
+
+        /// <summary>複製（JSON を経由する）。</summary>
+        public NetworkConfig Clone() => FromJson(ToJson());
+
+        /// <summary>
+        /// 既定の構成 defaults に、JSON に書いた項目だけを重ねる。入力の形・方策の大きさ・プレイヤー数・補助ヘッドなど、ゲームで決まる項目は
+        /// 書かなくてよい（例：<c>{"size":"medium"}</c>、<c>{"kind":"transformer","width":96,"blocks":6}</c>）。
+        /// <para>
+        /// "size"（<see cref="SizeNames"/>）は幅・ブロック数・ヘッド数の目安を当てはめ、同じ JSON に書いた "width" などがそれより優先する。
+        /// "kind" を変えて "size" も "width" も書かなければ、新しい種類の "small" を使う（別の種類の幅をそのまま使わない）。
+        /// 種類の名前は大文字・小文字を区別しない。知らない項目は書き間違いとして <see cref="FormatException"/>。
+        /// </para>
+        /// </summary>
+        /// <param name="overrides">重ねる項目（null なら defaults の複製）。</param>
+        /// <param name="defaults">既定の構成（ふつうは <c>GameDefinition.CreateNetworkConfig()</c>）。null なら <see cref="FromJson(JsonValue)"/> と同じ。</param>
+        public static NetworkConfig FromJson(JsonValue overrides, NetworkConfig defaults)
+        {
+            if (defaults == null) return FromJson(overrides);
+            if (overrides == null) return defaults.Clone();
+            if (overrides.Kind != JsonKind.Object) throw new FormatException("network config must be a JSON object");
+            foreach (var key in overrides.Keys)
+            {
+                if (Array.IndexOf(JsonFields, key) < 0)
+                    throw new FormatException("unknown network field '" + key + "' (known: " + string.Join(", ", JsonFields) + ")");
+            }
+            var merged = defaults.ToJson();
+            foreach (var key in overrides.Keys)
+            {
+                if (key != "size") merged.Set(key, overrides[key]);
+            }
+            var c = Read(merged);
+            string size = overrides.GetString("size", null);
+            bool kindChanged = c.Kind != defaults.Kind;
+            if (size == null && kindChanged && overrides.Get("width") == null && overrides.Get("blocks") == null) size = "small";
+            if (size != null)
+            {
+                c.ApplySize(size);
+                // 明示した値は目安より優先する
+                if (overrides.Get("width") != null) c.Width = overrides.GetInt("width", c.Width);
+                if (overrides.Get("blocks") != null) c.Blocks = overrides.GetInt("blocks", c.Blocks);
+                if (overrides.Get("heads") != null) c.Heads = overrides.GetInt("heads", c.Heads);
             }
             c.Validate();
             return c;
@@ -243,7 +355,8 @@ namespace GameMind.Neural
 
         private static T ParseEnum<T>(string s, string field) where T : struct
         {
-            if (s != null && Enum.TryParse(s, false, out T v) && Enum.IsDefined(typeof(T), v)) return v;
+            // 数字だけの名前（"1" など）は受け付けない。大文字・小文字は区別しない（"resnet" も "ResNet" も可）
+            if (s != null && s.Length > 0 && !char.IsDigit(s[0]) && s[0] != '-' && Enum.TryParse(s, true, out T v) && Enum.IsDefined(typeof(T), v)) return v;
             throw new FormatException("unknown " + field + " '" + s + "'");
         }
     }
@@ -320,7 +433,9 @@ namespace GameMind.Neural
                         convBlocks[i] = new ResConvBlock(store, "block" + i, w, config.KernelSize, gpb, residualGain);
                     }
                     finalLayerNorm = new LayerNormLayer(store, "final_norm", w);
-                    policyConv = new Conv2DLayer(store, "policy.conv", w, config.PolicyChannels, 1, true, 1f, boundary: true);
+                    policyConv = config.PolicyHead == PolicyHeadKind.Spatial
+                        ? new Conv2DLayer(store, "policy.conv", w, 1, 1, true, 0.1f, boundary: true)
+                        : new Conv2DLayer(store, "policy.conv", w, config.PolicyChannels, 1, true, 1f, boundary: true);
                     featureDim = 2 * w;
                     break;
                 default:
@@ -342,7 +457,8 @@ namespace GameMind.Neural
             }
 
             int policyIn = config.Kind == NetworkKind.ResNet ? config.PolicyChannels * config.Input.Height * config.Input.Width : featureDim;
-            policyHead = new LinearLayer(store, "policy.out", policyIn, config.PolicySize, true, 0.1f, boundary: true);
+            if (config.PolicyHead == PolicyHeadKind.Dense)
+                policyHead = new LinearLayer(store, "policy.out", policyIn, config.PolicySize, true, 0.1f, boundary: true);
             int vh = config.ValueHidden > 0 ? config.ValueHidden : w;
             valueHidden = new LinearLayer(store, "value.hidden", featureDim, vh);
             valueOut = new LinearLayer(store, "value.out", vh, config.ValueSize, true, 0.1f, boundary: true);
@@ -416,6 +532,13 @@ namespace GameMind.Neural
                     for (int i = 0; i < convBlocks.Length; i++) x = convBlocks[i].Forward(tape, x);
                     x = finalLayerNorm.Forward(tape, x);
                     features = tape.GlobalPool(x);
+                    if (policyHead == null)
+                    {
+                        // 全畳み込みの方策：マスごとの 1 チャンネルがそのままロジット（NHWC なので番号は 行 × 幅 + 列）
+                        output.Policy = tape.Reshape(policyConv.Forward(tape, x), n, shape.Height * shape.Width);
+                        policyInput = null;
+                        break;
+                    }
                     var p = tape.Gelu(policyConv.Forward(tape, x));
                     policyInput = tape.Reshape(p, n, Config.PolicyChannels * shape.Height * shape.Width);
                     break;
@@ -441,7 +564,7 @@ namespace GameMind.Neural
                 }
             }
 
-            output.Policy = policyHead.Forward(tape, policyInput);
+            if (policyHead != null) output.Policy = policyHead.Forward(tape, policyInput);
             var v = valueOut.Forward(tape, tape.Gelu(valueHidden.Forward(tape, features)));
             output.Value = Config.ValueHead == ValueHeadKind.SeatRelative ? tape.Tanh(v) : v;
             for (int i = 0; i < auxHeads.Length; i++) output.Aux[i] = auxHeads[i].Forward(tape, features);

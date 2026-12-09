@@ -135,6 +135,41 @@ namespace GameMind.Tests.Cli
             int phases = 0;
             foreach (var p in r.Phases) phases += p.Count;
             Assert.Equal(r.Samples, phases);
+
+            // 方策の教師が空の局面は方策の指標から除く（価値の指標には数える）
+            foreach (var g in games)
+                foreach (var d in g.Decisions)
+                    d.Policy = new float[d.Legal.Length];
+            var empty = ModelAccuracy.Evaluate(net, header, games);
+            Assert.Equal(r.Samples, empty.Samples);
+            Assert.True(double.IsNaN(empty.PolicyTop1));
+            Assert.Equal(r.Brier, empty.Brier, 6);
+        }
+
+        [Fact]
+        public void NetworkCommandResolvesOverridesAndTrainUsesThem()
+        {
+            var (code, output) = Run("network", "--rules", "gomoku", "--network", "{\"size\":\"small\",\"policyHead\":\"Spatial\"}", "--compare", "--bench", "3",
+                "--json", Path.Combine(dir, "net.json"));
+            Assert.True(code == 0, output);
+            Assert.Contains("resolved ResNet 64ch × 6 blocks", output);
+            Assert.Contains("default  ResNet 32ch × 4 blocks", output);
+            Assert.Contains("spatial policy head", output);
+            Assert.Contains("large", output);
+            var saved = JsonValue.Parse(File.ReadAllText(Path.Combine(dir, "net.json")));
+            Assert.Equal("Spatial", saved.GetString("policyHead", null));
+
+            // 書き間違いは分かりやすく失敗する
+            (code, output) = Run("network", "--rules", "gomoku", "--network", "{\"widht\":8}", "--bench", "0");
+            Assert.NotEqual(0, code);
+            Assert.Contains("widht", output);
+
+            // train は --network を既定に重ねる
+            string run = Path.Combine(dir, "net-run");
+            (code, output) = Run("train", "--rules", "tictactoe", "--out", run, "--iterations", "1", "--games", "2", "--threads", "1", "--sims", "8", "--fast-sims", "4",
+                "--network", "{\"width\":24,\"blocks\":1}");
+            Assert.True(code == 0, output);
+            Assert.Contains("network ResMlp 24x1", File.ReadAllText(Path.Combine(run, "train.log")));
         }
     }
 }
