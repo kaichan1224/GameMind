@@ -358,8 +358,7 @@ namespace GameMind.Samples.Lanes
                 var e = new LaneTickEvent { Action0 = p0.Tick(s), Action1 = p1.Tick(s) };
                 e.Card0 = e.Action0.Card;
                 e.Card1 = e.Action1.Card;
-                e.Deployed0 = LaneSiegeRules.Deploy(s, 0, e.Action0);
-                e.Deployed1 = LaneSiegeRules.Deploy(s, 1, e.Action1);
+                LaneSiegeRules.DeployBoth(s, e.Action0, e.Action1, out e.Deployed0, out e.Deployed1);
                 LaneSiegeRules.AdvanceTick(s);
                 onTick?.Invoke(s, e);
             }

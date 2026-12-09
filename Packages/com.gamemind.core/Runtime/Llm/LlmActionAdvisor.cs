@@ -201,6 +201,7 @@ namespace GameMind.Llm
         /// <param name="player">助言を受けるプレイヤー。</param>
         /// <param name="candidates">候補の手。null なら合法手。</param>
         /// <param name="situation">補足（方針・相手の傾向など、任意）。</param>
+        /// <param name="cancellationToken">取り消し（取り消しの例外だけは呼び出し元に伝える）。</param>
         public async Task<LlmAdvice<TAction>> AdviseAsync(TState state, int player, IReadOnlyList<TAction> candidates = null,
             string situation = null, CancellationToken cancellationToken = default)
         {
@@ -433,6 +434,7 @@ namespace GameMind.Llm
         private readonly IGameRules<TState, TAction> inner;
         private readonly IActionSampler<TState, TAction> innerSampler;
         private readonly LlmAdviceStore<TState, TAction> store;
+        private readonly EqualityComparer<TAction> eq = EqualityComparer<TAction>.Default;
 
         public AdvisedRules(IGameRules<TState, TAction> inner, LlmAdviceStore<TState, TAction> store)
         {
@@ -468,10 +470,32 @@ namespace GameMind.Llm
                 int max = Math.Max(1, (int)(count * MaxAdvisedFraction));
                 for (int i = 0; i < advice.Actions.Count && i < max; i++) result.Add(advice.Actions[i].Action);
             }
-            int rest = count - (result.Count - start);
+            int advised = result.Count;
+            int rest = count - (advised - start);
             if (rest <= 0) return;
             if (innerSampler != null) innerSampler.SampleActions(state, player, rest, rng, result);
             else inner.GetLegalActions(state, player, result); // 列挙できる手は数を切り詰めずにすべて使う
+            if (advised == start) return;
+
+            // 助言の手と同じ手を後ろから除く（同じ手が 2 本の枝になると、訪問と事前確率が分かれてしまう）
+            int w = advised;
+            for (int i = advised; i < result.Count; i++)
+            {
+                var a = result[i];
+                bool dup = false;
+                for (int j = start; j < advised; j++)
+                {
+                    if (eq.Equals(result[j], a))
+                    {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (dup) continue;
+                if (w != i) result[w] = a;
+                w++;
+            }
+            result.Truncate(w);
         }
     }
 }

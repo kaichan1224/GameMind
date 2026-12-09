@@ -81,6 +81,17 @@ namespace GameMind.Tests.Llm
         }
 
         [Fact]
+        public async Task EmptySystemIsNotSent()
+        {
+            // 空の text ブロックは API に拒否されるので、system が空なら system を送らない
+            var (client, handler) = Create("hi");
+            var r = await client.CompleteAsync(new LlmRequest { User = "u" });
+            Assert.Equal("hi", r.Text);
+            using var doc = JsonDocument.Parse(handler.Body);
+            Assert.False(doc.RootElement.TryGetProperty("system", out _));
+        }
+
+        [Fact]
         public async Task FreeTextHasNoFormatAndRefusalIsReported()
         {
             var (client, handler) = Create("", "refusal");

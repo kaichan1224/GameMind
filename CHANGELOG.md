@@ -19,6 +19,10 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Fixed
 - The principal variation now starts with the chosen move when the solver proves a win early (it used to follow the most-visited move, which could differ from the decision); `gamemind explain` always lists the chosen move first among the candidates.
 - The explanation no longer calls the chosen move "not an obvious candidate" when its prior nearly ties the top prior (`ExplainerOptions.UnderratedMaxPriorShare`, default 0.5).
+- `ClaudeLlmClient` no longer sends an empty system block (the API rejects empty text blocks).
+- `CachingLlmClient`: a caller cancelling no longer cancels the shared request for other callers waiting on the same response; the response is still recorded.
+- `AdvisedRules` no longer adds an advised action twice when the inner rules enumerate legal actions (new `ActionBuffer<T>.Truncate`).
+- Lane Siege: both seats' units are placed before spells are cast (`LaneSiegeRules.DeployBoth`), so seat 1's spells no longer have an edge over freshly placed units.
 
 ## [0.1.0] - Unreleased
 

@@ -53,13 +53,20 @@ namespace GameMind.Claude
             {
                 Model = request.Model ?? Model,
                 MaxTokens = request.MaxTokens,
-                System = new List<BetaTextBlockParam>
-                {
-                    new() { Text = request.System ?? "", CacheControl = new BetaCacheControlEphemeral() },
-                },
                 Messages = [new BetaUserMessageParam { Content = request.User ?? "" }],
                 OutputConfig = BuildOutputConfig(request.JsonSchema),
             };
+            // 空の text ブロックは API に拒否されるので、system が空なら送らない
+            if (!string.IsNullOrEmpty(request.System))
+            {
+                parameters = parameters with
+                {
+                    System = new List<BetaTextBlockParam>
+                    {
+                        new() { Text = request.System, CacheControl = new BetaCacheControlEphemeral() },
+                    },
+                };
+            }
             if (UseServerSideFallback)
             {
                 parameters = parameters with { Betas = [FallbackBeta], Fallbacks = new Default() };

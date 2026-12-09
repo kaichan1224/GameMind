@@ -43,6 +43,28 @@ namespace GameMind.Tests.Samples
             Assert.True(report.Passed, report.ToString());
         }
 
+        [Theory]
+        [InlineData(0)]
+        [InlineData(1)]
+        public void SimultaneousSpellHitsSameCycleUnitForEitherSeat(int caster)
+        {
+            // 同じ周期に出た相手のユニットには、どちらの席の呪文も当たる（席の順で結果が変わらない）
+            int other = 1 - caster;
+            var s = LaneSiegeState.Initial(new Xoshiro256(5));
+            s.Mana[0] = s.Mana[1] = 10f;
+            s.Hand[caster * LaneSiegeState.HandSize] = CardKind.Blast;
+            s.Hand[other * LaneSiegeState.HandSize] = CardKind.Shieldbearer;
+            float y = LaneSiegeRules.FromHome(other, 9f);
+            var spell = new LaneAction(CardKind.Blast, 0, y);
+            var unit = new LaneAction(CardKind.Shieldbearer, 0, y);
+            var a0 = caster == 0 ? spell : unit;
+            var a1 = caster == 0 ? unit : spell;
+            LaneSiegeRules.DeployBoth(s, a0, a1, out bool d0, out bool d1);
+            Assert.True(d0 && d1);
+            Assert.Equal(1, s.UnitCount);
+            Assert.Equal(LaneSiegeRules.Spec(CardKind.Shieldbearer).Hp - LaneSiegeRules.Spec(CardKind.Blast).Damage, s.Hp[0], 3);
+        }
+
         [Fact]
         public void DeployCyclesHandAndSpendsMana()
         {
@@ -142,8 +164,7 @@ namespace GameMind.Tests.Samples
             b.Reset(1, 2);
             for (int t = 0; t < ticks && !rules.IsTerminal(s); t++)
             {
-                LaneSiegeRules.Deploy(s, 0, a.Tick(s));
-                LaneSiegeRules.Deploy(s, 1, b.Tick(s));
+                LaneSiegeRules.DeployBoth(s, a.Tick(s), b.Tick(s), out _, out _);
                 LaneSiegeRules.AdvanceTick(s);
             }
             return s;

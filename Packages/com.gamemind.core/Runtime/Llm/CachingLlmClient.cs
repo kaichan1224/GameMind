@@ -59,22 +59,43 @@ namespace GameMind.Llm
                 if (inFlight.TryGetValue(key, out var pending))
                 {
                     Hits++;
-                    return pending;
+                    return WithCancellation(pending, cancellationToken);
                 }
                 if (ReplayOnly || inner == null)
                     return Task.FromException<LlmResponse>(new LlmException("no recorded response for request " + key + " (" + (request.Purpose ?? "?") + ")"));
+                if (cancellationToken.IsCancellationRequested) return Task.FromCanceled<LlmResponse>(cancellationToken);
                 Misses++;
-                var task = SendAsync(key, request, cancellationToken);
+                // 同じ要求を待つ呼び出し元が複数いるので、送信は特定の呼び出し元の取り消しに結びつけない
+                // （先に来た呼び出し元が取り消しても、他の呼び出し元の応答は届き、記録もされる）
+                var task = SendAsync(key, request);
                 if (!task.IsCompleted) inFlight[key] = task;
-                return task;
+                return WithCancellation(task, cancellationToken);
             }
         }
 
-        private async Task<LlmResponse> SendAsync(string key, LlmRequest request, CancellationToken ct)
+        // 共有の送信を、この呼び出し元の取り消しで待つのをやめられるようにする
+        private static Task<LlmResponse> WithCancellation(Task<LlmResponse> task, CancellationToken ct)
+        {
+            if (!ct.CanBeCanceled || task.IsCompleted) return task;
+            return WaitAsync(task, ct);
+        }
+
+        private static async Task<LlmResponse> WaitAsync(Task<LlmResponse> task, CancellationToken ct)
+        {
+            var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using (ct.Register(() => canceled.TrySetResult(true)))
+            {
+                if (await Task.WhenAny(task, canceled.Task).ConfigureAwait(false) != task)
+                    throw new OperationCanceledException(ct);
+            }
+            return await task.ConfigureAwait(false);
+        }
+
+        private async Task<LlmResponse> SendAsync(string key, LlmRequest request)
         {
             try
             {
-                var r = await inner.CompleteAsync(request, ct).ConfigureAwait(false);
+                var r = await inner.CompleteAsync(request, CancellationToken.None).ConfigureAwait(false);
                 if (!r.IsIncomplete)
                 {
                     lock (gate) entries[key] = new Entry(request.Purpose, r.Text, r.StopReason);

@@ -44,6 +44,13 @@ namespace GameMind
         /// <summary>要素数を 0 にする（容量は保つ）。</summary>
         public void Clear() => count = 0;
 
+        /// <summary>先頭の newCount 個だけを残す（容量は保つ）。newCount が要素数以上なら何もしない。</summary>
+        public void Truncate(int newCount)
+        {
+            if (newCount < 0) throw new ArgumentOutOfRangeException(nameof(newCount));
+            if (newCount < count) count = newCount;
+        }
+
         /// <summary>少なくとも capacity 個を割り当てなしで保持できるようにする。</summary>
         public void EnsureCapacity(int capacity)
         {
