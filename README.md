@@ -158,7 +158,8 @@ Network architecture: `--network` (`train`, `offline`, `distill`) and the `"netw
 
 ## Samples
 
-**Try them in your browser** (Unity WebGL, about 10 MB; switch samples with the buttons at the bottom right):
+**Try them in your browser** (Unity WebGL; switch samples with the buttons at the bottom right):
+[Lane Siege](https://kaichan1224.github.io/GameMind/?scene=Lanes) ·
 [Gomoku](https://kaichan1224.github.io/GameMind/?scene=Gomoku) ·
 [Command Battle](https://kaichan1224.github.io/GameMind/?scene=CommandBattle) ·
 [Leduc Poker](https://kaichan1224.github.io/GameMind/?scene=Poker)
@@ -168,7 +169,8 @@ To use them in your own project, import from Package Manager → GameMind → *S
 | Sample | What it shows |
 | --- | --- |
 | **Gomoku 9×9** | A network trained by self-play in 15 minutes on a CPU, shipped as a 491 KB fp16 model. It includes hints and a heat map of where the AI is thinking. |
-| **Command Battle** | A 3-vs-3 battle with simultaneous moves, switching, hidden movesets and damage rolls. The AI explains its move, predicts yours and runs counterfactuals. |
+| **Command Battle** | A 3-vs-3 battle with simultaneous moves, switching, hidden movesets and damage rolls, drawn as a classic command battle with a message window and move animations. The AI (MCTS with a self-play-trained model) explains its move, predicts yours and runs counterfactuals. Japanese UI. |
+| **Lane Siege** | A real-time two-lane card battle. The AI searches every 0.1 s tick, spread over frames, with a distilled tiny network; while you play it shows candidate moves, win rates, its reading of your hand and what-if comparisons. Japanese UI. |
 | **Leduc Poker** | Hidden cards: the AI searches over the cards you might hold instead of peeking at yours. It also gives hints and keeps a chip tally. |
 
 ## Measured results

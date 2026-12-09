@@ -5,12 +5,13 @@ namespace GameMind.Demo
 {
     /// <summary>
     /// ブラウザ版デモ（GitHub Pages）だけで使うシーン切り替えのメニュー。画面下にサンプルのボタンと GitHub へのリンクを出す。
-    /// URL の ?scene=Gomoku|CommandBattle|Poker で最初に開くシーンを選べる。パッケージのサンプルには含めない。
+    /// URL の ?scene=Gomoku|CommandBattle|Poker|Lanes で最初に開くシーンを選べる。&amp;embed=1 を付けるとメニューを出さない
+    /// （サイトの play.html がページ側のボタンで切り替えるとき。ゲームの画面にボタンが重ならない）。パッケージのサンプルには含めない。
     /// </summary>
     public sealed class DemoMenu : MonoBehaviour
     {
-        private static readonly string[] Scenes = { "Gomoku", "CommandBattle", "Poker" };
-        private static readonly string[] Labels = { "Gomoku 9x9", "Command Battle", "Leduc Poker" };
+        private static readonly string[] Scenes = { "Gomoku", "CommandBattle", "Poker", "Lanes" };
+        private static readonly string[] Labels = { "Gomoku 9x9", "Command Battle", "Leduc Poker", "Lane Siege" };
         private const string Repository = "https://github.com/kaichan1224/GameMind";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -21,8 +22,11 @@ namespace GameMind.Demo
             go.AddComponent<DemoMenu>();
         }
 
+        private bool embedded;
+
         private void Start()
         {
+            embedded = Application.absoluteURL != null && Application.absoluteURL.IndexOf("embed=1", System.StringComparison.Ordinal) >= 0;
             string requested = QueryScene(Application.absoluteURL);
             if (requested != null && requested != SceneManager.GetActiveScene().name) SceneManager.LoadScene(requested);
         }
@@ -44,6 +48,7 @@ namespace GameMind.Demo
 
         private void OnGUI()
         {
+            if (embedded) return;
             GUI.depth = -100;
             const float h = 26f;
             float w = 120f, x = Screen.width - (w + 4) * (Scenes.Length + 1) - 6, y = Screen.height - h - 6;

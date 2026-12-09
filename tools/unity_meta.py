@@ -43,6 +43,12 @@ def meta_for(rel, is_dir):
         return (head + "ScriptedImporter:\n  internalIDToNameTable: []\n  externalObjects: {}\n  serializedVersion: 2\n" + footer()
                 + "  script: {fileID: 11500000, guid: " + guid(IMPORTER_SCRIPT) + ", type: 3}\n"
                 "  verifyOnImport: 1\n  tolerance: 0.001\n  lastVerifiedDifference: -1\n")
+    if ext in (".ttf", ".otf"):
+        return (head + "TrueTypeFontImporter:\n  externalObjects: {}\n  serializedVersion: 4\n  fontSize: 16\n"
+                "  forceTextureCase: -2\n  characterSpacing: 0\n  characterPadding: 1\n  includeFontData: 1\n"
+                "  fontNames: []\n  fallbackFontReferences: []\n  customCharacters: \n  fontRenderingMode: 0\n"
+                "  ascentCalculationMode: 1\n  useLegacyBoundsCalculation: 0\n  shouldRoundAdvanceValue: 1\n"
+                "  subsetRecipes: []\n" + footer())
     if ext == ".asset":
         return head + "NativeFormatImporter:\n  externalObjects: {}\n  mainObjectFileID: 11400000\n" + footer()
     return head + "DefaultImporter:\n  externalObjects: {}\n" + footer()

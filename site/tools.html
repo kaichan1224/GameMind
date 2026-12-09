@@ -254,7 +254,8 @@ dotnet run --project GameMind.Cli -c Release -- --help</pre>
 
   <h2 id="lanes"><code>lanes</code>：レーン攻城戦を対戦させる</h2>
 <pre>gamemind lanes [options]
-  --a &lt;ai&gt; --b &lt;ai&gt;        mcts | heuristic | random（既定 mcts と heuristic）
+  --a &lt;ai&gt; --b &lt;ai&gt;        mcts | model:&lt;model.gmm&gt; | heuristic | random（既定 mcts と heuristic）
+                           model: は学習済みのネットで読む MCTS（ロールアウトの代わりにネットの事前確率と価値を使う）
   --sims &lt;n&gt;               MCTS の 1 ティックあたりのシミュレーション回数（既定 40）
   --think &lt;ticks&gt;          MCTS の 1 回の判断にかけるティック数 = 反応遅延（既定 5 = 0.5 秒）
   --rollout &lt;n&gt;            MCTS の評価のロールアウトの周期数（既定 30）

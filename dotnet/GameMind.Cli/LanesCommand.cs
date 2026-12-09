@@ -16,7 +16,8 @@ namespace GameMind.Cli
         public string Summary => "レーン攻城戦（2 レーンのリアルタイム・カード対戦）で AI 同士を対戦させ、勝率・リプレイ（HTML）を出す";
 
         public string Usage => @"gamemind lanes [options]
-  --a <ai> --b <ai>        mcts | heuristic | random（既定 mcts と heuristic）
+  --a <ai> --b <ai>        mcts | model:<model.gmm> | heuristic | random（既定 mcts と heuristic）
+                           model: は学習済みのネットで読む MCTS（ロールアウトの代わりにネットの事前確率と価値を使う）
   --sims <n>               MCTS の 1 ティックあたりのシミュレーション回数（既定 40）
   --think <ticks>          MCTS の 1 回の判断にかけるティック数 = 反応遅延（既定 5 = 0.5 秒）
   --rollout <n>            MCTS の評価のロールアウトの周期数（既定 30）
@@ -49,9 +50,10 @@ namespace GameMind.Cli
                     m.Config.SimultaneousSelection = select == "rm" ? SimultaneousSelection.RegretMatching : SimultaneousSelection.DecoupledPuct;
                     return m;
                 },
+                _ when spec.StartsWith("model:", StringComparison.Ordinal) => ModelController(spec.Substring(6), sims, think, predict, select),
                 "heuristic" => InstantController.Heuristic,
                 "random" => InstantController.Random,
-                _ => throw new CliException("unknown ai: " + spec + "（mcts | heuristic | random）"),
+                _ => throw new CliException("unknown ai: " + spec + "（mcts | model:<model.gmm> | heuristic | random）"),
             };
             var fa = make(a);
             var fb = make(b);
@@ -86,6 +88,33 @@ namespace GameMind.Cli
             if (games > 1) Console.WriteLine($"{a} vs {b}: {score}/{games} ({wins}W {draws}D {losses}L)");
             if (html != null) Console.WriteLine("replay: " + html);
             return 0;
+        }
+
+        /// <summary>学習済みのネットで読む MCTS のコントローラーを作る関数（試合ごとにネットを複製する）。</summary>
+        private static Func<ILaneController> ModelController(string path, int sims, int think, bool predict, string select)
+        {
+            if (!File.Exists(path)) throw new CliException("model not found: " + path);
+            GameMind.Neural.GameMindModel model;
+            try
+            {
+                model = GameMind.Neural.GmmFormat.Load(File.ReadAllBytes(path));
+            }
+            catch (GameMind.Neural.ModelFormatException e)
+            {
+                throw new CliException(path + ": " + e.Message);
+            }
+            var encoder = new LaneSiegeEncoder();
+            var space = new LaneSiegeActionSpace();
+            var diff = model.FindDifferences(encoder.Shape, space.Size, 2, new LaneSiegeGame().SchemaVersion);
+            if (diff.Count > 0) throw new CliException(path + " is not compatible with lanes: " + string.Join("; ", diff));
+            string label = Path.GetFileNameWithoutExtension(path) + $"({sims * think}/decision)";
+            return () =>
+            {
+                var evaluator = new GameMind.Neural.NeuralEvaluator<LaneSiegeState, LaneAction>(model.Network.Clone(), encoder, space);
+                var m = new MctsLaneController(evaluator, sims, think, predict, 1, label);
+                m.Config.SimultaneousSelection = select == "rm" ? SimultaneousSelection.RegretMatching : SimultaneousSelection.DecoupledPuct;
+                return m;
+            };
         }
 
         private static string DroppedText(ILaneController c) =>

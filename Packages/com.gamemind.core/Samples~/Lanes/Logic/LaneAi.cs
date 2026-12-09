@@ -225,25 +225,50 @@ namespace GameMind.Samples.Lanes
     /// MCTS の AI。<see cref="RealtimeController{TState,TAction}"/> で毎ティック少しずつ読み、
     /// <see cref="RealtimeOptions.ThinkFrames"/> ティックごとに決める（決定点の局面に対して判断するので、その分の反応遅延がある）。
     /// 判断が出たティックに 1 回だけカードを出す。その時点で出せなくなっていれば（マナ不足など）古い判断として捨てる。
+    /// <para>
+    /// 評価器は既定で手書きの方針のロールアウト（<see cref="LaneEvaluator"/>）。学習済みのネット（<c>NeuralEvaluator</c>）も渡せる。
+    /// 1 ティックの読みを <c>slicesPerTick</c> 回に分けると、ゲームループはティックの合間の描画フレームで <see cref="Slice"/> を呼んで
+    /// 思考の負荷をならせる（ブラウザのような 1 スレッドの環境向け）。分けても判断の中身（局面・回数・シード）とタイミングは変わらない。
+    /// </para>
     /// </summary>
     public sealed class MctsLaneController : ILaneController
     {
         private readonly SearchConfig config;
         private readonly int simulationsPerTick;
         private readonly int thinkTicks;
+        private readonly int slicesPerTick;
         private readonly bool predict;
         private RealtimeController<LaneSiegeState, LaneAction> controller;
         private LaneAction pending;
         private bool hasPending;
+        private int slicesDone;
 
         /// <param name="simulationsPerTick">1 ティックあたりのシミュレーション回数。</param>
         /// <param name="thinkTicks">1 回の判断にかけるティック数（= 反応遅延）。</param>
         /// <param name="predict">反応遅延の間の局面を予測して補償するか（双方が待つと仮定して進める）。</param>
         /// <param name="rolloutDecisions">評価器のロールアウトの周期数。</param>
         public MctsLaneController(int simulationsPerTick = 40, int thinkTicks = LaneSiegeRules.TicksPerDecision, bool predict = true, int rolloutDecisions = 30)
+            : this(new LaneEvaluator(rolloutDecisions), simulationsPerTick, thinkTicks, predict, 1, $"mcts({simulationsPerTick * thinkTicks}/decision)")
         {
+        }
+
+        /// <summary>評価器を指定して作る（学習済みのネットで読むときなど）。</summary>
+        /// <param name="evaluator">評価器（1 つのコントローラーで専有する）。</param>
+        /// <param name="simulationsPerTick">1 ティックあたりのシミュレーション回数。</param>
+        /// <param name="thinkTicks">1 回の判断にかけるティック数（= 反応遅延）。</param>
+        /// <param name="predict">反応遅延の間の局面を予測して補償するか。</param>
+        /// <param name="slicesPerTick">1 ティックの読みを何回に分けるか（1 以上。<see cref="Slice"/> の説明を参照）。</param>
+        /// <param name="name">表示名（null なら回数から作る）。</param>
+        public MctsLaneController(IEvaluator<LaneSiegeState, LaneAction> evaluator, int simulationsPerTick, int thinkTicks = LaneSiegeRules.TicksPerDecision,
+            bool predict = true, int slicesPerTick = 1, string name = null)
+        {
+            if (simulationsPerTick < 1) throw new ArgumentOutOfRangeException(nameof(simulationsPerTick));
+            if (thinkTicks < 1) throw new ArgumentOutOfRangeException(nameof(thinkTicks));
+            if (slicesPerTick < 1 || slicesPerTick > simulationsPerTick) throw new ArgumentOutOfRangeException(nameof(slicesPerTick));
+            Evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
             this.simulationsPerTick = simulationsPerTick;
             this.thinkTicks = thinkTicks;
+            this.slicesPerTick = slicesPerTick;
             this.predict = predict;
             config = new SearchConfig
             {
@@ -252,12 +277,11 @@ namespace GameMind.Samples.Lanes
                 // 同時手番でも事前確率（手書きの方針やネット）を使う。Regret Matching より強い（20 戦で 20 勝 対 16 勝）
                 SimultaneousSelection = SimultaneousSelection.DecoupledPuct,
             };
-            Evaluator = new LaneEvaluator(rolloutDecisions);
-            Name = $"mcts({simulationsPerTick * thinkTicks}/decision)";
+            Name = name ?? $"mcts({simulationsPerTick * thinkTicks}/decision)";
         }
 
         /// <summary>評価器。</summary>
-        public LaneEvaluator Evaluator { get; }
+        public IEvaluator<LaneSiegeState, LaneAction> Evaluator { get; }
 
         /// <summary>探索設定。</summary>
         public SearchConfig Config => config;
@@ -270,6 +294,9 @@ namespace GameMind.Samples.Lanes
         /// <summary>出せなくなっていて捨てた判断の数。</summary>
         public int Dropped { get; private set; }
 
+        /// <summary>考え中か。</summary>
+        public bool IsThinking => controller != null && controller.IsThinking;
+
         /// <summary>直前の判断の探索結果。</summary>
         public SearchResult<LaneAction> LastResult => controller?.LastResult;
 
@@ -279,8 +306,9 @@ namespace GameMind.Samples.Lanes
         public void Reset(int player, ulong seed)
         {
             var rules = new LaneSiegeRules();
+            int perSlice = Math.Max(1, simulationsPerTick / slicesPerTick);
             controller = new RealtimeController<LaneSiegeState, LaneAction>(rules, Evaluator, config,
-                new RealtimeOptions { Player = player, ThinkFrames = thinkTicks, SimulationsPerFrame = simulationsPerTick, Seed = seed },
+                new RealtimeOptions { Player = player, ThinkFrames = thinkTicks * slicesPerTick, SimulationsPerFrame = perSlice, Seed = seed },
                 LaneAction.Wait);
             if (predict)
                 controller.PredictState = s =>
@@ -296,13 +324,27 @@ namespace GameMind.Samples.Lanes
                 hasPending = true;
             };
             hasPending = false;
+            slicesDone = 0;
             Dropped = 0;
+        }
+
+        /// <summary>
+        /// ティックの合間（前のティックを進めた後、次の <see cref="Tick"/> の前）に呼ぶと、次のティックの読みを 1 回分だけ先に進める。
+        /// 1 ティックに <c>slicesPerTick − 1</c> 回まで効き、それ以上は何もしない。呼ばれなかった分は <see cref="Tick"/> がまとめて読む。
+        /// 判断は常に <see cref="Tick"/> の中で出る。state は変更しない。
+        /// </summary>
+        public void Slice(LaneSiegeState state)
+        {
+            if (controller == null || slicesDone >= slicesPerTick - 1) return;
+            slicesDone++;
+            controller.Update(state);
         }
 
         public LaneAction Tick(LaneSiegeState state)
         {
             int before = controller.Decisions;
-            controller.Update(state);
+            for (; slicesDone < slicesPerTick; slicesDone++) controller.Update(state);
+            slicesDone = 0;
             if (controller.Decisions != before) Thought?.Invoke(state, controller.LastResult);
             if (!hasPending) return LaneAction.Wait;
             hasPending = false;

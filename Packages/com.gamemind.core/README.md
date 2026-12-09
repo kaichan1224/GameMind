@@ -5,7 +5,7 @@ It covers MCTS (Gumbel, ISMCTS, MCCFR), self-play reinforcement learning, neural
 
 - Guide: https://github.com/kaichan1224/GameMind/blob/main/docs/guide/README.md
 - API reference: https://github.com/kaichan1224/GameMind/blob/main/docs/api/README.md
-- Samples: Package Manager → GameMind → Samples (Gomoku with a trained model, Command Battle, Leduc Poker)
+- Samples: Package Manager → GameMind → Samples (Gomoku with a trained model, Command Battle, Lane Siege, Leduc Poker)
 
 ```csharp
 [SerializeField] GameMindSettings settings;

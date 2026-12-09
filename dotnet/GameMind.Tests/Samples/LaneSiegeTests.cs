@@ -152,6 +152,47 @@ namespace GameMind.Tests.Samples
         }
     
 
+        /// <summary>ティックの合間に Slice を何回呼んでも（呼ばなくても）判断は同じ。</summary>
+        private sealed class SlicingController : ILaneController
+        {
+            private readonly MctsLaneController inner;
+            private readonly int calls;
+            public SlicingController(int calls)
+            {
+                this.calls = calls;
+                inner = new MctsLaneController(new LaneEvaluator(4), 8, slicesPerTick: 4);
+            }
+            public string Name => inner.Name;
+            public int Decisions => inner.Decisions;
+            public void Reset(int player, ulong seed) => inner.Reset(player, seed);
+            public LaneAction Tick(LaneSiegeState state)
+            {
+                // 前のティックを進めた後の局面で先に読ませる（Unity ではティックの間の描画フレームで呼ぶ）
+                for (int i = 0; i < calls; i++) inner.Slice(state);
+                return inner.Tick(state);
+            }
+        }
+
+        [Fact]
+        public void SlicedThinkingMatchesUnslicedThinking()
+        {
+            var a = new SlicingController(0);
+            var b = new SlicingController(2);
+            var c = new SlicingController(10);
+            var ra = LaneMatch.Play(a, InstantController.Heuristic(), 5);
+            var rb = LaneMatch.Play(b, InstantController.Heuristic(), 5);
+            var rc = LaneMatch.Play(c, InstantController.Heuristic(), 5);
+            foreach (var r in new[] { rb, rc })
+            {
+                Assert.Equal(ra.Winner, r.Winner);
+                Assert.Equal(ra.Ticks, r.Ticks);
+                Assert.Equal(ra.Played0, r.Played0);
+                Assert.Equal(ra.Played1, r.Played1);
+            }
+            Assert.Equal(a.Decisions, c.Decisions);
+            Assert.True(a.Decisions > 50);
+        }
+
         // ---------------- 隠し情報・学習定義・説明 ----------------
 
         private static LaneSiegeState Played(int seed, int ticks)

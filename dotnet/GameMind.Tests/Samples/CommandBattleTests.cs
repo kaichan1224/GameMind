@@ -162,5 +162,70 @@ namespace GameMind.Tests.Samples
             output.WriteLine($"vs {opponent}: {wins} wins, {losses} losses, {games - wins - losses} draws");
             Assert.True(wins >= requiredWins, $"{wins} wins / {games}");
         }
+
+        private sealed class RecordingLog : IBattleLog
+        {
+            public readonly List<string> Events = new List<string>();
+            public readonly Dictionary<int, int> LastHp = new Dictionary<int, int>();
+            public readonly List<int> Fainted = new List<int>();
+            public void Switched(int side, int from, int to) => Events.Add($"switch {side} {from}->{to}");
+            public void UsedMove(int side, int unit, int moveId) => Events.Add($"move {side} {unit} {moveId}");
+            public void Missed(int side, int unit, int moveId) => Events.Add($"miss {side} {unit} {moveId}");
+            public void Damaged(int side, int target, int amount, float effectiveness, int hpAfter)
+            {
+                Events.Add($"damage {target} {amount}");
+                Assert.True(amount >= 0 && hpAfter >= 0);
+                LastHp[target] = hpAfter;
+            }
+            public void Healed(int side, int unit, int amount)
+            {
+                Events.Add($"heal {unit} {amount}");
+                LastHp.Remove(unit);
+            }
+            void IBattleLog.Fainted(int unit)
+            {
+                Events.Add($"faint {unit}");
+                Fainted.Add(unit);
+            }
+        }
+
+        [Fact]
+        public void BattleLogReportsWhatHappenedWithoutChangingTheOutcome()
+        {
+            // 演出用の記録（IBattleLog）を付けても結果は同じで、記録した残り HP・倒れたユニットが局面と合う
+            var rules = new BattleRules();
+            var legal = new ActionBuffer<int>();
+            var players = new ActionBuffer<int>();
+            for (int g = 0; g < 10; g++)
+            {
+                var a = BattleRules.RandomBattle(new Xoshiro256((ulong)g + 1));
+                var b = BattleRules.RandomBattle(new Xoshiro256((ulong)g + 1));
+                var rngA = new Xoshiro256((ulong)g + 100);
+                var rngB = new Xoshiro256((ulong)g + 100);
+                var pick = new Xoshiro256((ulong)g + 7);
+                int events = 0;
+                while (!rules.IsTerminal(a))
+                {
+                    players.Clear();
+                    rules.GetActivePlayers(a, players);
+                    var joint = new int[players.Count];
+                    for (int k = 0; k < players.Count; k++)
+                    {
+                        legal.Clear();
+                        rules.GetLegalActions(a, players[k], legal);
+                        joint[k] = legal[pick.NextInt(legal.Count)];
+                    }
+                    var log = new RecordingLog();
+                    rules.Step(a, joint, rngA, log);
+                    rules.Step(b, joint, rngB);
+                    events += log.Events.Count;
+                    Assert.Equal(b.Hp, a.Hp);
+                    Assert.Equal(b.Winner, a.Winner);
+                    foreach (var kv in log.LastHp) Assert.Equal(a.Hp[kv.Key], kv.Value);
+                    foreach (int u in log.Fainted) Assert.Equal(0, a.Hp[u]);
+                }
+                Assert.True(events > 0);
+            }
+        }
     }
 }
