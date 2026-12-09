@@ -37,6 +37,7 @@ namespace GameMind
         private readonly int pc;
         private readonly IStateHasher<TState> hasher;
         private readonly IChanceOutcomes<TState, TAction> chance;
+        private readonly IPlayerChanceOutcomes playerOutcomes;
         private readonly ISolverHints<TState, TAction> hints;
         private readonly IActionSampler<TState, TAction> sampler;
         private readonly EqualityComparer<TAction> eq = EqualityComparer<TAction>.Default;
@@ -142,6 +143,7 @@ namespace GameMind
             object boxed = rules;
             hasher = boxed as IStateHasher<TState>;
             chance = boxed as IChanceOutcomes<TState, TAction>;
+            playerOutcomes = boxed as IPlayerChanceOutcomes;
             hints = boxed as ISolverHints<TState, TAction>;
             sampler = boxed as IActionSampler<TState, TAction>;
             ctx = new EvaluationContext<TAction>(pc);
@@ -1267,13 +1269,94 @@ namespace GameMind
                 int e = start + i;
                 int v = edgeVisits[e];
                 list.Add(new ActionStats<TAction>(edgeAction[e], v, v > 0 ? edgeValueSum[e] / v : 0f, edgePrior[e], policy[i],
-                    simultaneous ? ProofStatus.Unknown : Proof(e, player)));
+                    simultaneous ? ProofStatus.Unknown : Proof(e, player), ActionStats<TAction>.StdError(edgeValueSum[e], edgeValueSq[e], v))
+                    .WithOutcomes(chooseFinal && chance != null && Config.UseChanceNodes && v > 0 ? OutcomeStats(slot / pc, player, e) : null));
             }
             list.Sort((a, b) =>
             {
                 int c = b.Visits.CompareTo(a.Visits);
                 return c != 0 ? c : b.MeanValue.CompareTo(a.MeanValue);
             });
+            return list;
+        }
+
+        /// <summary>
+        /// ルート node の player の辺 myEdge について、直後のチャンスノードの結果ごとの確率と価値を集める（説明用。探索の外で 1 回だけ呼ぶ）。
+        /// 同時手番では、相手の手の組み合わせごとのチャンスノードを、その訪問回数で重みづけして合わせる。
+        /// </summary>
+        private List<ChanceOutcomeStats> OutcomeStats(int node, int player, int myEdge)
+        {
+            var active = new ActionBuffer<int>(4);
+            rules.GetActivePlayers(searchRoot, active);
+            int n = active.Count;
+            int mine = active.IndexOf(player);
+            if (n == 0 || mine < 0) return null;
+            var edges = new int[n];
+            var acts = new TAction[n];
+            var keys = new List<int>();
+            var prob = new List<double>();
+            var visits = new List<int>();
+            var values = new List<double>();
+            double weightTotal = 0;
+            edges[mine] = myEdge;
+
+            void Visit(int child)
+            {
+                if (child < 0 || !nodeChance[child] || nodeVisits[child] == 0) return;
+                for (int i = 0; i < n; i++) acts[i] = edgeAction[edges[i]];
+                outcomes.Clear();
+                chance.GetChanceOutcomes(searchRoot, acts, outcomes);
+                double w = nodeVisits[child];
+                weightTotal += w;
+                for (int i = 0; i < outcomes.Count; i++)
+                {
+                    var o = outcomes[i];
+                    int g = playerOutcomes != null ? playerOutcomes.PlayerOutcome(o.Key, player) : o.Key;
+                    int k = keys.IndexOf(g);
+                    if (k < 0)
+                    {
+                        k = keys.Count;
+                        keys.Add(g);
+                        prob.Add(0);
+                        visits.Add(0);
+                        values.Add(0);
+                    }
+                    prob[k] += w * o.Probability;
+                    int oc = LookupOutcomeChild(child, o.Key);
+                    if (oc < 0) continue;
+                    visits[k] += nodeVisits[oc];
+                    values[k] += nodeValueSum[oc * pc + player];
+                }
+            }
+
+            void Enumerate(int i)
+            {
+                if (i == n)
+                {
+                    Visit(n == 1 ? edgeChild[myEdge] : jointChildren.TryGetValue(new JointKey(node, JointHash(edges, n)), out int c) ? c : -1);
+                    return;
+                }
+                if (i == mine)
+                {
+                    Enumerate(i + 1);
+                    return;
+                }
+                int slot = node * pc + active[i];
+                int start = slotEdgeStart[slot];
+                for (int k = 0; k < slotEdgeCount[slot]; k++)
+                {
+                    if (edgeVisits[start + k] == 0) continue;
+                    edges[i] = start + k;
+                    Enumerate(i + 1);
+                }
+            }
+
+            Enumerate(0);
+            if (keys.Count < 2 || weightTotal <= 0) return null;
+            var list = new List<ChanceOutcomeStats>(keys.Count);
+            for (int k = 0; k < keys.Count; k++)
+                list.Add(new ChanceOutcomeStats(keys[k], (float)(prob[k] / weightTotal), visits[k], visits[k] > 0 ? (float)(values[k] / visits[k]) : float.NaN));
+            list.Sort((a, b) => b.Probability.CompareTo(a.Probability));
             return list;
         }
 

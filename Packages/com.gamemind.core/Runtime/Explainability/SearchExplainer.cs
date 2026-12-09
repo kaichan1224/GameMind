@@ -81,7 +81,9 @@ namespace GameMind.Explainability
                 float win = WinRateOf(s);
                 float share = totalVisits > 0 ? (float)s.Visits / totalVisits : 0f;
                 float gap = bestIndex >= 0 && i != bestIndex ? bestWin - win : 0f;
-                all[i] = new ActionInsight<TAction>(s.Action, s.Visits, share, win, s.Prior, priorRank[i], s.ImprovedPolicy, s.Proof, gap);
+                all[i] = new ActionInsight<TAction>(s.Action, s.Visits, share, win, s.Prior, priorRank[i], s.ImprovedPolicy, s.Proof, gap,
+                    s.Visits > 0 ? s.WinRateStdError : float.NaN);
+                if (s.Outcomes != null) all[i] = all[i].WithOutcomes(s.Outcomes, options.RiskMinProbability);
             }
             e.AllActions = all;
 
@@ -102,6 +104,8 @@ namespace GameMind.Explainability
             {
                 e.BestAction = stats[bestIndex].Action;
                 e.Best = all[bestIndex];
+                e.BestIsRisky = !float.IsNaN(e.Best.OutcomeSpread) && e.Best.OutcomeSpread >= options.RiskySpread;
+                e.IsShallow = e.Best.Visits < options.ShallowVisits && e.Best.Proof == ProofStatus.Unknown;
                 var order = new int[n];
                 for (int i = 0; i < n; i++) order[i] = i;
                 Array.Sort(order, (a, b) =>
@@ -117,10 +121,13 @@ namespace GameMind.Explainability
                     if (i == bestIndex || stats[i].Visits <= 0) continue;
                     alternatives.Add(all[i]);
                 }
+                e.RunnerUpGapMargin = float.NaN;
                 if (alternatives.Count > 0)
                 {
                     e.HasRunnerUp = true;
                     e.RunnerUp = alternatives[0];
+                    e.RunnerUpGapMargin = GapMargin(e.Best, e.RunnerUp, options);
+                    e.RunnerUpWithinNoise = !float.IsNaN(e.RunnerUpGapMargin) && Math.Abs(e.RunnerUp.WinRateGap) < e.RunnerUpGapMargin;
                 }
             }
             e.Alternatives = alternatives;
@@ -186,6 +193,18 @@ namespace GameMind.Explainability
                 case ProofStatus.Draw: return 0.5f;
             }
             return s.Visits > 0 ? s.WinRate : 0.5f;
+        }
+
+        /// <summary>
+        /// 2 手の勝率差の誤差幅（z × √(SE₁² + SE₂²)）。どちらかが証明済み・標準誤差が無い・z が 0 以下なら NaN。
+        /// </summary>
+        public static float GapMargin<TAction>(ActionInsight<TAction> a, ActionInsight<TAction> b, ExplainerOptions options = null)
+        {
+            options = options ?? ExplainerOptions.Default;
+            if (options.ConfidenceZ <= 0f || a.Proof != ProofStatus.Unknown || b.Proof != ProofStatus.Unknown) return float.NaN;
+            float sa = a.WinRateStdError, sb = b.WinRateStdError;
+            if (float.IsNaN(sa) || float.IsNaN(sb)) return float.NaN;
+            return options.ConfidenceZ * (float)Math.Sqrt(sa * sa + sb * sb);
         }
 
         /// <summary>推定勝率から形勢の区分を決める。</summary>

@@ -496,12 +496,17 @@ SearchResult&lt;<span class="k">int</span>&gt; result = agent.Search(board, play
 
   <h3>説明を得る</h3>
 <pre class="code"><span class="k">var</span> explanation = SearchExplainer.Explain(result);        <span class="c">// 構造化データ</span>
-<span class="k">string</span> text = <span class="k">new</span> JapaneseExplanationFormatter().Format(explanation);
+<span class="k">var</span> formatter = <span class="k">new</span> JapaneseExplanationFormatter&lt;<span class="k">int</span>&gt;(ActionNamer.From&lt;<span class="k">int</span>&gt;((a, p) =&gt; MoveName(state, a, p)));
+<span class="k">string</span> text = formatter.Format(explanation);
 <span class="c">// 「炎魔法を選びました。次点の回復より勝率が 18pt 高い見込みです。…」</span>
 
-<span class="k">var</span> cf = Counterfactual.Run(agent, state, player: 1,
-    edit: s =&gt; s.Hero.Hp = 25);                          <span class="c">// 状態を書き換えて再探索</span>
-<span class="c">// cf.Original.BestAction = 炎魔法, cf.Modified.BestAction = 回復 → HP が決め手</span></pre>
+<span class="k">var</span> cf = <span class="k">new</span> Counterfactual&lt;BattleState, <span class="k">int</span>&gt;(rules, evaluator, config);
+<span class="k">var</span> r = cf.Run(state, player: 1, edit: s =&gt; s.Hp[0] = 25, label: <span class="s">"味方の HP が 25"</span>);
+<span class="c">// r.OriginalBestAction = 炎魔法, r.ModifiedBestAction = 回復 → HP が決め手</span>
+
+<span class="k">var</span> whyNot = cf.WhyNot(state, player: 1, foil: heal);     <span class="c">// 「なぜ回復ではないのか」と相手の応手</span>
+<span class="k">var</span> worlds = <span class="k">new</span> WorldSampling&lt;BattleState, <span class="k">int</span>&gt;(rules, evaluator, config).Run(state, 1, worlds: 8);
+<span class="c">// 見えない情報を 8 通りに仮定して、判断がどれだけ揃うか</span></pre>
 
   <h3>ルール実装を検証する</h3>
 <pre class="code"><span class="k">var</span> report = RulesValidator.Run(rules, initialState, <span class="k">new</span> ValidatorOptions
@@ -708,9 +713,12 @@ gamemind export  runs/v3/mobile.gmm --precision int8 --schema "battle-v2" --out 
       <tr><td>1. 探索の説明</td><td>なぜこの手か、次点と何が違うか</td><td>SearchExplainer：形勢、対比、直感と読みの乖離、相手の読み、想定進行</td><td>すべて</td></tr>
       <tr><td>2. 特徴の帰属</td><td>盤面のどの要素が評価を動かしたか</td><td>Integrated Gradients（完全性誤差を返す）、Shapley（グループ化可）、Attention Rollout</td><td>ニューラル（Shapley は任意）</td></tr>
       <tr><td>3. 反実仮想</td><td>その要素が違ったら判断は変わるか</td><td>Counterfactual：状態を書き換えて再探索</td><td>すべて</td></tr>
+      <tr><td>対比</td><td>なぜ（指定した）その手ではないのか</td><td>ContrastiveExplainer・Counterfactual.WhyNot：勝率差・理由・相手の応手</td><td>すべて</td></tr>
+      <tr><td>不確かさと運</td><td>その差は確かか、どれだけ運に賭けたか</td><td>勝率の標準誤差（誤差の範囲なら明言）、乱数の結果別の勝率（明示チャンスノード）、WorldSampling（見えない情報への依存）</td><td>すべて</td></tr>
     </tbody>
   </table></div>
   <p>説明は <code>Explanation</code> という構造化データで返し、文章化は <code>IExplanationFormatter</code> で差し替えます。ゲームの UI は数値をそのままグラフにしても、文章をヒントとして出してもよい作りです。</p>
+  <p>説明の誤りを防ぐ仕組みも持ちます。LLM の解説は数値と手の名前を事実と照合し（NarrationVerifier）、合わなければ書き直させるか定型文に戻します。特徴の帰属は、モデルのランダム化・削除テスト・基準点の比較（AttributionChecks）で健全性を確かめられます。Attention Rollout は注意の流れの可視化であって出力への寄与ではないので、プレイヤーに見せる寄与には IG か Shapley を使います。<code>gamemind explain --audit</code> は場面集の各局面で、定型文の照合・別シードでの安定・期待する手・反実仮想の再現を確かめます。</p>
 </section>
 
 <!-- 9 -->

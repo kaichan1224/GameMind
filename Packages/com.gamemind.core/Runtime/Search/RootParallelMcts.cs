@@ -133,6 +133,7 @@ namespace GameMind
             var actions = new List<TAction>();
             var visits = new List<int>();
             var valueSum = new List<double>();
+            var valueSq = new List<double>();
             var prior = new List<double>();
             var policy = new List<double>();
             int contributors = 0;
@@ -154,11 +155,16 @@ namespace GameMind
                         actions.Add(a.Action);
                         visits.Add(0);
                         valueSum.Add(0);
+                        valueSq.Add(0);
                         prior.Add(0);
                         policy.Add(0);
                     }
                     visits[k] += a.Visits;
                     valueSum[k] += (double)a.MeanValue * a.Visits;
+                    // 2 乗の和を標準誤差から戻す（Σx² = (n−1)·n·SE² + n·mean²）。求められていなければ NaN が伝わる
+                    if (a.Visits == 1) valueSq[k] += (double)a.MeanValue * a.MeanValue;
+                    else if (a.Visits > 1)
+                        valueSq[k] += (double)(a.Visits - 1) * a.Visits * a.ValueStdError * a.ValueStdError + (double)a.Visits * a.MeanValue * a.MeanValue;
                     prior[k] += a.Prior;
                     policy[k] += a.ImprovedPolicy;
                 }
@@ -168,7 +174,8 @@ namespace GameMind
             for (int k = 0; k < actions.Count; k++)
             {
                 list.Add(new ActionStats<TAction>(actions[k], visits[k], visits[k] > 0 ? (float)(valueSum[k] / visits[k]) : 0f,
-                    (float)(prior[k] / contributors), (float)(policy[k] / contributors), ProofStatus.Unknown));
+                    (float)(prior[k] / contributors), (float)(policy[k] / contributors), ProofStatus.Unknown,
+                    double.IsNaN(valueSq[k]) ? float.NaN : ActionStats<TAction>.StdError(valueSum[k], valueSq[k], visits[k])));
             }
             list.Sort((a, b) =>
             {

@@ -45,4 +45,16 @@ namespace GameMind
         /// </summary>
         void StepWithOutcome(TState state, ReadOnlySpan<TAction> jointAction, int outcomeKey, IRng rng);
     }
+
+    /// <summary>
+    /// 同時手番のゲームで、乱数結果の識別子（<see cref="ChanceOutcome.Key"/>）が複数のプレイヤーの結果を合わせたものになっているとき、
+    /// その中の「あるプレイヤー自身の行動の結果」を取り出す（例：両者の命中・外れを合わせた結果から、自分の技の命中・外れだけ）。
+    /// ルールが実装すると、探索結果の手ごとの結果別の統計（<see cref="ActionStats{TAction}.Outcomes"/>）がプレイヤー自身の結果でまとめられる。
+    /// 実装しなければ識別子をそのまま使う。
+    /// </summary>
+    public interface IPlayerChanceOutcomes
+    {
+        /// <summary>結果 outcomeKey のうち、player の行動の結果（グループ）の識別子。</summary>
+        int PlayerOutcome(int outcomeKey, int player);
+    }
 }

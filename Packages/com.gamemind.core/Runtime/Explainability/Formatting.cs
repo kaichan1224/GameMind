@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
@@ -102,6 +103,15 @@ namespace GameMind.Explainability
         /// <summary>この差（勝率の差の絶対値）未満は「ほぼ互角」とみなす。</summary>
         public float NegligibleGap { get; set; } = 0.005f;
 
+        /// <summary>
+        /// 乱数の結果（<see cref="ChanceOutcomeStats.Outcome"/>）の表示名（結果, プレイヤー → 名前。例：0 → 「外れ」）。null なら「結果 0」のような番号。
+        /// </summary>
+        public Func<int, int, string> OutcomeNamer { get; set; }
+
+        /// <summary>乱数の結果の表示名。</summary>
+        protected string OutcomeName(int outcome, int player, string fallbackPrefix) =>
+            OutcomeNamer != null ? OutcomeNamer(outcome, player) : fallbackPrefix + outcome.ToString(CultureInfo.InvariantCulture);
+
         /// <summary>想定進行を文章に含めるか。</summary>
         public bool IncludePrincipalVariation { get; set; } = true;
 
@@ -135,6 +145,38 @@ namespace GameMind.Explainability
         {
             if (threshold == null) throw new ArgumentNullException(nameof(threshold));
             return threshold.ToString();
+        }
+
+        /// <summary>対比の説明（「なぜ Y ではないのか」）を文章にする。</summary>
+        public virtual string Format(ContrastiveExplanation<TAction> contrast)
+        {
+            if (contrast == null) throw new ArgumentNullException(nameof(contrast));
+            return contrast.ToString();
+        }
+
+        /// <summary>見えない情報への依存（<see cref="WorldSampling{TState,TAction}"/> の結果）を文章にする。</summary>
+        public virtual string Format<TState>(WorldSamplingReport<TState, TAction> report)
+        {
+            if (report == null) throw new ArgumentNullException(nameof(report));
+            return report.ToString();
+        }
+
+        /// <summary>
+        /// 概念による説明（<see cref="ConceptProbes.Explain{TState}"/> の結果）を文章にする。ネットが成り立つと見ている概念（確率 0.5 以上）を、
+        /// 価値への感度の大きい順に最大 max 件。
+        /// </summary>
+        public virtual string Format(IReadOnlyList<ConceptInsight> concepts, int max = 3)
+        {
+            if (concepts == null) throw new ArgumentNullException(nameof(concepts));
+            var sb = new StringBuilder();
+            foreach (var c in concepts)
+            {
+                if (c.Probability < 0.5f) continue;
+                if (max-- <= 0) break;
+                if (sb.Length > 0) sb.Append("; ");
+                sb.Append(c);
+            }
+            return sb.ToString();
         }
 
         /// <summary>境目の値の表記（整数なら整数、そうでなければ小数 2 桁まで）。</summary>
@@ -195,6 +237,101 @@ namespace GameMind.Explainability
 
         public override string Format(CounterfactualResult<TAction> r) => Finish(FormatCore(r));
 
+        public override string Format(IReadOnlyList<ConceptInsight> concepts, int max = 3)
+        {
+            if (concepts == null) throw new ArgumentNullException(nameof(concepts));
+            var parts = new List<string>();
+            foreach (var c in concepts)
+            {
+                if (c.Probability < 0.5f) continue;
+                if (parts.Count >= max) break;
+                parts.Add(c.Name + "（確信 " + Percent(c.Probability) + "%、" + (c.Sensitivity >= 0f ? "有利" : "不利") + "に働く）");
+            }
+            return parts.Count == 0 ? "ネットがはっきり見立てている概念はありません。" : "ネットの見立て：" + string.Join("、", parts) + "。";
+        }
+
+        public override string Format<TState>(WorldSamplingReport<TState, TAction> r)
+        {
+            if (r == null) throw new ArgumentNullException(nameof(r));
+            int me = r.Player;
+            int n = r.Worlds.Count;
+            int k = (int)Math.Round(r.ChosenBestShare * n);
+            string chosen = Name(r.Chosen, me);
+            var sb = new StringBuilder();
+            sb.Append("見えない情報を ").Append(n).Append(" 通りに仮定して読み直すと、").Append(chosen).Append("が最善だったのは ")
+              .Append(k).Append(" 通り（").Append(Percent(r.ChosenBestShare)).Append("%）でした。");
+            if (!float.IsNaN(r.ChosenWinRateMin))
+            {
+                if (Percent(r.ChosenWinRateMin) == Percent(r.ChosenWinRateMax))
+                    sb.Append("推定勝率はどの仮定でも ").Append(Percent(r.ChosenWinRateMin)).Append("% です。");
+                else
+                    sb.Append("推定勝率は仮定によって ").Append(Percent(r.ChosenWinRateMin)).Append("%〜").Append(Percent(r.ChosenWinRateMax)).Append("% の幅があります。");
+            }
+            if (k == n) sb.Append("判断は見えない情報に左右されません。");
+            else if (k == 0 && r.WorstCase != null)
+                sb.Append("どの仮定でも、ほかの手（").Append(Name(r.WorstCase.BestAction, me))
+                  .Append("など）の方がよくなります。見えない情報が分からないことを踏まえて選んだ手です。");
+            else if (r.WorstCase != null)
+                sb.Append("仮定によっては").Append(Name(r.WorstCase.BestAction, me)).Append("の方がよくなります。");
+            return Finish(sb.ToString());
+        }
+
+        public override string Format(ContrastiveExplanation<TAction> c)
+        {
+            if (c == null) throw new ArgumentNullException(nameof(c));
+            int me = c.Player;
+            string foil = Name(c.FoilAction, me);
+            string best = Name(c.Chosen.Action, me);
+            var sb = new StringBuilder();
+            switch (c.Reason)
+            {
+                case FoilReason.NotLegal:
+                    return Finish(foil + "はこの局面では指せません。");
+                case FoilReason.SameAction:
+                    return Finish(foil + "は選んだ手そのものです。");
+                case FoilReason.ChosenWinsByForce:
+                    sb.Append(best).Append("で勝ちが確定している（読み切り）ので、").Append(foil).Append("を選ぶ理由はありません。");
+                    break;
+                case FoilReason.FoilLosesByForce:
+                    sb.Append(foil).Append("は読み切ると負けになります。");
+                    break;
+                case FoilReason.BarelySearched:
+                    sb.Append(foil).Append("は読み始めてすぐに見込みが薄いと判断され、").Append(c.Foil.Visits)
+                      .Append(" 回しか読んでいません（推定勝率 ").Append(Percent(c.Foil.WinRate)).Append("% は目安です）。");
+                    break;
+                case FoilReason.RoughlyEqual:
+                    sb.Append(foil).Append("と").Append(best).Append("の推定勝率の差は ").Append(Points(c.WinRateGap)).Append("pt で、探索の誤差");
+                    if (!float.IsNaN(c.GapMargin)) sb.Append("（±").Append(Points(c.GapMargin)).Append("pt）");
+                    sb.Append("の範囲です。どちらを選んでも大差ありません。");
+                    break;
+                case FoilReason.LowerWinRate:
+                    sb.Append(foil).Append("の推定勝率は ").Append(Percent(c.Foil.WinRate)).Append("% で、").Append(best)
+                      .Append("より ").Append(Points(c.WinRateGap)).Append("pt 低い見込みです。");
+                    break;
+                default:
+                    sb.Append(foil).Append("の推定勝率は ").Append(Percent(c.Foil.WinRate)).Append("% と").Append(best).Append("より ")
+                      .Append(Points(c.WinRateGap)).Append("pt 高いものの、読んだ回数が少ない（").Append(c.Foil.Visits).Append(" 回 対 ")
+                      .Append(c.Chosen.Visits).Append(" 回）ので、よく確かめた").Append(best).Append("を選びました。");
+                    break;
+            }
+            if (c.Refutation != null)
+            {
+                if (c.Refutation.Count > 0)
+                {
+                    var reply = c.Refutation[0];
+                    string who = PlayerNamer != null ? PlayerNamer.Name(reply.Player) : (reply.Player == me ? "こちら" : "相手");
+                    sb.Append(foil).Append("には").Append(who).Append("の").Append(Name(reply.Action, reply.Player))
+                      .Append("が有力な応手で、そのあとの推定勝率は ").Append(Percent(c.WinRateAfterFoil)).Append("% です。");
+                }
+                else if (!float.IsNaN(c.WinRateAfterFoil))
+                {
+                    sb.Append(foil).Append("でゲームが終わり、結果は")
+                      .Append(c.WinRateAfterFoil > 0.5f ? "勝ち" : c.WinRateAfterFoil < 0.5f ? "負け" : "引き分け").Append("です。");
+                }
+            }
+            return Finish(sb.ToString());
+        }
+
         /// <summary>名前の目印を取り除き、必要なら英数字とかな・漢字の境に空白を入れる。</summary>
         private static string Finish(string text)
         {
@@ -237,6 +374,20 @@ namespace GameMind.Explainability
 
         private static bool IsAsciiAlnum(char c) => (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
 
+        private void AppendOutcomesJa(StringBuilder sb, ActionInsight<TAction> a, int player)
+        {
+            bool first = true;
+            for (int i = 0; i < a.Outcomes.Count; i++)
+            {
+                var o = a.Outcomes[i];
+                if (o.Visits <= 0) continue;
+                if (!first) sb.Append("、");
+                sb.Append(OutcomeName(o.Outcome, player, "結果 ")).Append("（").Append(Percent(o.Probability)).Append("%）なら");
+                sb.Append(first ? "勝率 " : " ").Append(Percent(o.WinRate)).Append("%");
+                first = false;
+            }
+        }
+
         private static bool IsKanaOrKanji(char c) => (c >= '\u3040' && c <= '\u30FF') || (c >= '\u3400' && c <= '\u9FFF');
 
         private string FormatCore(Explanation<TAction> e)
@@ -264,6 +415,9 @@ namespace GameMind.Explainability
                         sb.Append("次点の").Append(ruName).Append("は、読み切ると負けになります。");
                     else if (IsNegligible(ru.WinRateGap))
                         sb.Append("次点の").Append(ruName).Append("とはほぼ互角ですが、より多く読んで確かめたこちらを選びました。");
+                    else if (ru.WinRateGap > 0f && e.RunnerUpWithinNoise)
+                        sb.Append("次点の").Append(ruName).Append("より勝率が ").Append(Points(ru.WinRateGap))
+                          .Append("pt 高い見込みですが、この差は探索の誤差（±").Append(Points(e.RunnerUpGapMargin)).Append("pt）の範囲内です。");
                     else if (ru.WinRateGap > 0f)
                         sb.Append("次点の").Append(ruName).Append("より勝率が ").Append(Points(ru.WinRateGap)).Append("pt 高い見込みです。");
                     else
@@ -279,6 +433,15 @@ namespace GameMind.Explainability
                     sb.Append("ほかに有力な手はありませんでした。");
                 }
             }
+
+            if (e.HasAction && e.BestIsRisky)
+            {
+                sb.Append("運の要素が大きい手です：");
+                AppendOutcomesJa(sb, e.Best, me);
+                sb.Append("。");
+            }
+
+            if (e.HasAction && e.IsShallow) sb.Append("ただし読みが浅い（" + e.Best.Visits + " 回）ので、勝率は参考値です。");
 
             AppendAssessment(sb, e);
 
@@ -469,6 +632,9 @@ namespace GameMind.Explainability
                         Sentence(sb, "The runner-up, " + ruName + ", is a proven loss.");
                     else if (IsNegligible(ru.WinRateGap))
                         Sentence(sb, "It is roughly even with the runner-up, " + ruName + ", but was checked more thoroughly.");
+                    else if (ru.WinRateGap > 0f && e.RunnerUpWithinNoise)
+                        Sentence(sb, "Its estimated win rate is " + Points(ru.WinRateGap) + " pt higher than the runner-up, " + ruName
+                            + ", but that is within the search noise (±" + Points(e.RunnerUpGapMargin) + " pt).");
                     else if (ru.WinRateGap > 0f)
                         Sentence(sb, "Its estimated win rate is " + Points(ru.WinRateGap) + " pt higher than the runner-up, " + ruName + ".");
                     else
@@ -484,6 +650,21 @@ namespace GameMind.Explainability
                     Sentence(sb, "No other move was competitive.");
                 }
             }
+
+            if (e.HasAction && e.BestIsRisky)
+            {
+                var parts = new StringBuilder();
+                for (int i = 0; i < e.Best.Outcomes.Count; i++)
+                {
+                    var o = e.Best.Outcomes[i];
+                    if (o.Visits <= 0) continue;
+                    if (parts.Length > 0) parts.Append(", ");
+                    parts.Append(OutcomeName(o.Outcome, me, "outcome ")).Append(" (").Append(Percent(o.Probability)).Append("%): ").Append(Percent(o.WinRate)).Append('%');
+                }
+                Sentence(sb, "This move depends heavily on luck. Estimated win rate by outcome: " + parts + ".");
+            }
+
+            if (e.HasAction && e.IsShallow) Sentence(sb, "The search was shallow (" + e.Best.Visits + " visits), so treat the win rate as a rough estimate.");
 
             if (e.IsProven)
             {
@@ -566,6 +747,96 @@ namespace GameMind.Explainability
         {
             if (PlayerNamer != null) return PlayerNamer.Name(player);
             return e.OpponentPredictions.Count == 1 ? "The opponent" : "Player " + (player + 1);
+        }
+
+        public override string Format(IReadOnlyList<ConceptInsight> concepts, int max = 3)
+        {
+            if (concepts == null) throw new ArgumentNullException(nameof(concepts));
+            var parts = new List<string>();
+            foreach (var c in concepts)
+            {
+                if (c.Probability < 0.5f) continue;
+                if (parts.Count >= max) break;
+                parts.Add(c.Name + " (" + Percent(c.Probability) + "% confident, " + (c.Sensitivity >= 0f ? "favorable" : "unfavorable") + ")");
+            }
+            return parts.Count == 0 ? "The network sees no clear concept here." : "The network sees: " + string.Join(", ", parts) + ".";
+        }
+
+        public override string Format<TState>(WorldSamplingReport<TState, TAction> r)
+        {
+            if (r == null) throw new ArgumentNullException(nameof(r));
+            int me = r.Player;
+            int n = r.Worlds.Count;
+            int k = (int)Math.Round(r.ChosenBestShare * n);
+            string chosen = Name(r.Chosen, me);
+            var sb = new StringBuilder();
+            Sentence(sb, "Re-searching " + n + " guesses of the hidden information, " + chosen + " was best in " + k + " of them ("
+                + Percent(r.ChosenBestShare) + "%).");
+            if (!float.IsNaN(r.ChosenWinRateMin))
+            {
+                if (Percent(r.ChosenWinRateMin) == Percent(r.ChosenWinRateMax))
+                    Sentence(sb, "Its estimated win rate is " + Percent(r.ChosenWinRateMin) + "% in every guess.");
+                else
+                    Sentence(sb, "Its estimated win rate ranges from " + Percent(r.ChosenWinRateMin) + "% to " + Percent(r.ChosenWinRateMax) + "% across guesses.");
+            }
+            if (k == n) Sentence(sb, "The decision does not depend on the hidden information.");
+            else if (k == 0 && r.WorstCase != null)
+                Sentence(sb, "Under every guess another move (such as " + Name(r.WorstCase.BestAction, me)
+                    + ") would be better; the move hedges against not knowing the hidden information.");
+            else if (r.WorstCase != null) Sentence(sb, "In some guesses " + Name(r.WorstCase.BestAction, me) + " would be better.");
+            return sb.ToString();
+        }
+
+        public override string Format(ContrastiveExplanation<TAction> c)
+        {
+            if (c == null) throw new ArgumentNullException(nameof(c));
+            int me = c.Player;
+            string foil = Name(c.FoilAction, me);
+            string best = Name(c.Chosen.Action, me);
+            var sb = new StringBuilder();
+            switch (c.Reason)
+            {
+                case FoilReason.NotLegal:
+                    return foil + " is not a legal move here.";
+                case FoilReason.SameAction:
+                    return foil + " is the chosen move.";
+                case FoilReason.ChosenWinsByForce:
+                    Sentence(sb, best + " wins by force (proven), so there is no reason to play " + foil + ".");
+                    break;
+                case FoilReason.FoilLosesByForce:
+                    Sentence(sb, foil + " is a proven loss.");
+                    break;
+                case FoilReason.BarelySearched:
+                    Sentence(sb, foil + " looked unpromising early and was searched only " + c.Foil.Visits + " times (its estimated win rate of "
+                        + Percent(c.Foil.WinRate) + "% is rough).");
+                    break;
+                case FoilReason.RoughlyEqual:
+                    Sentence(sb, foil + " and " + best + " differ by " + Points(c.WinRateGap) + " pt, which is within the search noise"
+                        + (float.IsNaN(c.GapMargin) ? "" : " (±" + Points(c.GapMargin) + " pt)") + "; either is fine.");
+                    break;
+                case FoilReason.LowerWinRate:
+                    Sentence(sb, foil + " has an estimated win rate of " + Percent(c.Foil.WinRate) + "%, " + Points(c.WinRateGap) + " pt lower than " + best + ".");
+                    break;
+                default:
+                    Sentence(sb, foil + " has an estimated win rate " + Points(c.WinRateGap) + " pt higher than " + best + ", but it was searched far less ("
+                        + c.Foil.Visits + " vs " + c.Chosen.Visits + " visits), so the better-checked " + best + " was chosen.");
+                    break;
+            }
+            if (c.Refutation != null)
+            {
+                if (c.Refutation.Count > 0)
+                {
+                    var reply = c.Refutation[0];
+                    string who = PlayerNamer != null ? PlayerNamer.Name(reply.Player) : (reply.Player == me ? "we" : "the opponent");
+                    Sentence(sb, "Against " + foil + ", " + who + " would likely answer " + Name(reply.Action, reply.Player)
+                        + ", leaving an estimated win rate of " + Percent(c.WinRateAfterFoil) + "%.");
+                }
+                else if (!float.IsNaN(c.WinRateAfterFoil))
+                {
+                    Sentence(sb, foil + " ends the game in a " + (c.WinRateAfterFoil > 0.5f ? "win" : c.WinRateAfterFoil < 0.5f ? "loss" : "draw") + ".");
+                }
+            }
+            return sb.ToString();
         }
 
         private static void Sentence(StringBuilder sb, string s)

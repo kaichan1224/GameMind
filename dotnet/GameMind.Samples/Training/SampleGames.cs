@@ -104,6 +104,13 @@ namespace GameMind.Samples.Training
 
         /// <inheritdoc />
         public override SearchConfig CreateSearchConfig() => new SearchConfig { GumbelSampledActions = 9 };
+
+        /// <summary>場面集（説明の監査・評価用）：勝ちを決める手と、相手の三目を止める手。</summary>
+        public override IReadOnlyList<Scenario<TicTacToeState>> CreateScenarios() => new[]
+        {
+            new Scenario<TicTacToeState>("win", TicTacToeState.Parse("XX.OO...."), 0, new[] { 2 }, "右上で三目を作って勝つ"),
+            new Scenario<TicTacToeState>("block", TicTacToeState.Parse("X..OO...X"), 0, new[] { 5 }, "右に置いて相手の三目を止める"),
+        };
     }
 
     // ------------------------------------------------------------------
