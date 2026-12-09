@@ -73,9 +73,11 @@ namespace GameMind.Llm
         /// <param name="explanation">探索の説明。</param>
         /// <param name="counterfactuals">反実仮想の結果（任意）。</param>
         /// <param name="situation">局面の補足（任意、例："残り 3 ターン、AI の HP は 12"）。</param>
-        public Task<string> NarrateAsync(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals = null,
-            string situation = null, CancellationToken cancellationToken = default) =>
-            NarrateAsync(explanation, counterfactuals, situation, null, cancellationToken);
+        public async Task<string> NarrateAsync(Explanation<TAction> explanation, CounterfactualReport<TAction> counterfactuals = null,
+            string situation = null, CancellationToken cancellationToken = default)
+        {
+            return await NarrateAsync(explanation, counterfactuals, situation, null, cancellationToken).ConfigureAwait(false);
+        }
 
         /// <summary>
         /// 説明を文章にする。extraFacts（JSON のオブジェクト）のメンバーを事実に加える（例：<see cref="LlmFacts.Concepts"/> の概念、

@@ -447,11 +447,11 @@ namespace GameMind.Neural
                 }
             }
 
-            output.Features = features;
             output.Policy = policyHead.Forward(tape, policyInput);
             var v = valueOut.Forward(tape, tape.Gelu(valueHidden.Forward(tape, features)));
             output.Value = Config.ValueHead == ValueHeadKind.SeatRelative ? tape.Tanh(v) : v;
             for (int i = 0; i < auxHeads.Length; i++) output.Aux[i] = auxHeads[i].Forward(tape, features);
+            output.Features = features;
         }
 
         /// <summary>胴体の特徴の次元（<see cref="NetworkOutput.Features"/> の列数）。</summary>
