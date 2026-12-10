@@ -151,7 +151,12 @@ namespace GameMind.Samples.Lanes
                 for (int i = 0; i < acts.Count; i++) pri[i] = LaneHeuristic.Score(state, p, acts[i]);
             }
             context.PriorsWritten = context.ActivePlayerCount > 0;
+            EvaluateValue(state, context, rng);
+        }
 
+        /// <summary>価値だけを書く（事前確率はそのまま）。局面はロールアウトで書き換わる。</summary>
+        public void EvaluateValue(LaneSiegeState state, EvaluationContext<LaneAction> context, IRng rng)
+        {
             for (int step = 0; step < RolloutDecisions && !rules.IsTerminal(state); step++)
             {
                 for (int p = 0; p < 2; p++)
@@ -165,6 +170,87 @@ namespace GameMind.Samples.Lanes
             rules.GetReturns(state, values);
             context.Values[0] = values[0];
             context.Values[1] = values[1];
+        }
+    }
+
+    /// <summary>
+    /// 混合評価器：事前確率は学習済みのネット（など別の評価器）から取り、価値はネットの見積もりと
+    /// 手書きの方針でのロールアウトの結果を <see cref="NetValueWeight"/> で混ぜる。
+    /// ネットの方策は読む手を絞るのに役立つが、価値の見積もりはロールアウトより粗い、という場合に使う。実装はスレッドごとに作る。
+    /// </summary>
+    public sealed class MixedLaneEvaluator : IEvaluator<LaneSiegeState, LaneAction>
+    {
+        private readonly IEvaluator<LaneSiegeState, LaneAction> net;
+        private readonly LaneEvaluator rollout;
+        private readonly float[] netValues = new float[2];
+
+        /// <param name="net">事前確率（と価値）を書く評価器。局面を書き換えないこと。</param>
+        /// <param name="rolloutDecisions">ロールアウトの周期数。</param>
+        /// <param name="netValueWeight">価値に占めるネットの見積もりの重み（0 ならロールアウトだけ、1 ならネットだけ）。</param>
+        /// <param name="priorTemperature">ネットの事前確率をならす度合い T（1 でそのまま。大きいほど平らにして、確率の低い手も読ませる）。</param>
+        /// <param name="heuristicPriorWeight">事前確率に占める <see cref="LaneHeuristic"/> の点数の重み（0 ならネットだけ）。</param>
+        public MixedLaneEvaluator(IEvaluator<LaneSiegeState, LaneAction> net, int rolloutDecisions = 30, float netValueWeight = 0f,
+            float priorTemperature = 1f, float heuristicPriorWeight = 0f)
+        {
+            this.net = net ?? throw new ArgumentNullException(nameof(net));
+            if (netValueWeight < 0f || netValueWeight > 1f) throw new ArgumentOutOfRangeException(nameof(netValueWeight));
+            if (!(priorTemperature > 0f)) throw new ArgumentOutOfRangeException(nameof(priorTemperature));
+            if (heuristicPriorWeight < 0f || heuristicPriorWeight > 1f) throw new ArgumentOutOfRangeException(nameof(heuristicPriorWeight));
+            rollout = new LaneEvaluator(rolloutDecisions);
+            NetValueWeight = netValueWeight;
+            PriorTemperature = priorTemperature;
+            HeuristicPriorWeight = heuristicPriorWeight;
+        }
+
+        /// <summary>ネットの事前確率をならす度合い T。</summary>
+        public float PriorTemperature { get; }
+
+        /// <summary>事前確率に占める手書きの点数の重み。</summary>
+        public float HeuristicPriorWeight { get; }
+
+        /// <summary>価値に占めるネットの見積もりの重み。</summary>
+        public float NetValueWeight { get; }
+
+        /// <summary>ロールアウトの周期数。</summary>
+        public int RolloutDecisions => rollout.RolloutDecisions;
+
+        public void Evaluate(LaneSiegeState state, EvaluationContext<LaneAction> context, IRng rng)
+        {
+            net.Evaluate(state, context, rng);
+            netValues[0] = context.Values[0];
+            netValues[1] = context.Values[1];
+            if (context.PriorsWritten && (PriorTemperature != 1f || HeuristicPriorWeight > 0f)) ReshapePriors(state, context);
+            if (NetValueWeight >= 1f) return;
+            rollout.EvaluateValue(state, context, rng);
+            float w = NetValueWeight;
+            context.Values[0] = w * netValues[0] + (1f - w) * context.Values[0];
+            context.Values[1] = w * netValues[1] + (1f - w) * context.Values[1];
+        }
+
+        private void ReshapePriors(LaneSiegeState state, EvaluationContext<LaneAction> context)
+        {
+            float invT = 1f / PriorTemperature, h = HeuristicPriorWeight;
+            for (int k = 0; k < context.ActivePlayerCount; k++)
+            {
+                int p = context.ActivePlayer(k);
+                var acts = context.LegalActions(k);
+                var pri = context.Priors(k);
+                float sumNet = 0f, sumHeu = 0f;
+                for (int i = 0; i < pri.Length; i++)
+                {
+                    float v = pri[i] > 0f ? (float)Math.Pow(pri[i], invT) : 0f;
+                    pri[i] = v;
+                    sumNet += v;
+                    if (h > 0f) sumHeu += LaneHeuristic.Score(state, p, acts[i]);
+                }
+                if (sumNet <= 0f) sumNet = 1f;
+                if (sumHeu <= 0f) sumHeu = 1f;
+                for (int i = 0; i < pri.Length; i++)
+                {
+                    float net01 = pri[i] / sumNet;
+                    pri[i] = h > 0f ? (1f - h) * net01 + h * LaneHeuristic.Score(state, p, acts[i]) / sumHeu : net01;
+                }
+            }
         }
     }
 

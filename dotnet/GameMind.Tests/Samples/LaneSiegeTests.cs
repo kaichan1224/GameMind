@@ -321,5 +321,69 @@ namespace GameMind.Tests.Samples
             Assert.Equal(ai.Decisions, explained);
             Assert.True(cards >= 10);
         }
-    }
+    
+        /// <summary>事前確率を最初の手に全部寄せ、決まった価値を書く、ネットの代わりの評価器。</summary>
+        private sealed class PeakedEvaluator : IEvaluator<LaneSiegeState, LaneAction>
+        {
+            public void Evaluate(LaneSiegeState state, EvaluationContext<LaneAction> context, IRng rng)
+            {
+                for (int k = 0; k < context.ActivePlayerCount; k++)
+                {
+                    var pri = context.Priors(k);
+                    for (int i = 0; i < pri.Length; i++) pri[i] = i == 0 ? 1f : 0f;
+                }
+                context.PriorsWritten = true;
+                context.Values[0] = 0.8f;
+                context.Values[1] = -0.8f;
+            }
+        }
+
+        private static EvaluationContext<LaneAction> Context(LaneSiegeRules rules, LaneSiegeState s)
+        {
+            var c = new EvaluationContext<LaneAction>(2);
+            c.Reset();
+            for (int p = 0; p < 2; p++)
+            {
+                var buf = c.AddActivePlayer(p);
+                rules.GetLegalActions(s, p, buf);
+                c.PrepareSlot(p);
+            }
+            return c;
+        }
+
+        [Fact]
+        public void MixedEvaluatorBlendsPriorsAndValues()
+        {
+            var rules = new LaneSiegeRules();
+            var s = LaneSiegeState.Initial(new Xoshiro256(3));
+            for (int t = 0; t < 120; t++) rules.Step(s, new[] { LaneAction.Wait, LaneAction.Wait }, new Xoshiro256((ulong)t));
+
+            // 手書きの点数だけ（重み 1）なら、事前確率は点数を正規化したもの
+            var c = Context(rules, s);
+            new MixedLaneEvaluator(new PeakedEvaluator(), 4, 0f, 1f, 1f).Evaluate(s.Clone(), c, new Xoshiro256(1));
+            var acts = c.LegalActions(0);
+            float sum = 0f;
+            for (int i = 0; i < acts.Count; i++) sum += LaneHeuristic.Score(s, 0, acts[i]);
+            for (int i = 0; i < acts.Count; i++) Assert.Equal(LaneHeuristic.Score(s, 0, acts[i]) / sum, c.Priors(0)[i], 4);
+
+            // 半々なら、ネットの寄せた手は 0.5 以上、ほかの手にも確率が残る
+            c = Context(rules, s);
+            new MixedLaneEvaluator(new PeakedEvaluator(), 4, 0f, 1f, 0.5f).Evaluate(s.Clone(), c, new Xoshiro256(1));
+            Assert.True(c.Priors(0)[0] >= 0.5f);
+            Assert.True(c.Priors(0)[1] > 0f);
+            float total = 0f;
+            for (int i = 0; i < acts.Count; i++) total += c.Priors(0)[i];
+            Assert.Equal(1f, total, 4);
+
+            // 価値：重み 1 ならネットの値、0.5 ならロールアウトとの中点
+            c = Context(rules, s);
+            new MixedLaneEvaluator(new PeakedEvaluator(), 4, 1f).Evaluate(s.Clone(), c, new Xoshiro256(1));
+            Assert.Equal(0.8f, c.Values[0], 5);
+            var r = Context(rules, s);
+            new LaneEvaluator(4).Evaluate(s.Clone(), r, new Xoshiro256(1));
+            c = Context(rules, s);
+            new MixedLaneEvaluator(new PeakedEvaluator(), 4, 0.5f).Evaluate(s.Clone(), c, new Xoshiro256(1));
+            Assert.Equal(0.5f * 0.8f + 0.5f * r.Values[0], c.Values[0], 5);
+        }
+}
 }

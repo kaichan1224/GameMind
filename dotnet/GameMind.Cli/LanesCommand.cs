@@ -16,8 +16,12 @@ namespace GameMind.Cli
         public string Summary => "レーン攻城戦（2 レーンのリアルタイム・カード対戦）で AI 同士を対戦させ、勝率・リプレイ（HTML）を出す";
 
         public string Usage => @"gamemind lanes [options]
-  --a <ai> --b <ai>        mcts | model:<model.gmm> | heuristic | random（既定 mcts と heuristic）
+  --a <ai> --b <ai>        mcts | model:<model.gmm> | mix:<model.gmm> | heuristic | random（既定 mcts と heuristic）
                            model: は学習済みのネットで読む MCTS（ロールアウトの代わりにネットの事前確率と価値を使う）
+                           mix: は事前確率をネット、価値をロールアウト（と --net-weight の割合でネット）から取る MCTS
+  --net-weight <x>         mix: の価値に占めるネットの重み 0〜1（既定 0）
+  --prior-temp <x>         mix: のネットの事前確率の温度（既定 1。大きいほど平ら）
+  --heuristic-prior <x>    mix: の事前確率に占める手書きの点数の重み 0〜1（既定 0.7）
   --sims <n>               MCTS の 1 ティックあたりのシミュレーション回数（既定 40）
   --think <ticks>          MCTS の 1 回の判断にかけるティック数 = 反応遅延（既定 5 = 0.5 秒）
   --rollout <n>            MCTS の評価のロールアウトの周期数（既定 30）
@@ -36,6 +40,12 @@ namespace GameMind.Cli
             bool predict = !args.Has("no-predict");
             if (args.Has("no-predict")) args.Get("no-predict");
             string select = args.Get("select", "puct");
+            float netWeight = (float)args.GetDouble("net-weight", 0.0);
+            if (netWeight < 0f || netWeight > 1f) throw new CliException("--net-weight は 0〜1");
+            float priorTemp = (float)args.GetDouble("prior-temp", 1.0);
+            if (!(priorTemp > 0f)) throw new CliException("--prior-temp は正の数");
+            float heuPrior = (float)args.GetDouble("heuristic-prior", 0.7);
+            if (heuPrior < 0f || heuPrior > 1f) throw new CliException("--heuristic-prior は 0〜1");
             if (select != "puct" && select != "rm") throw new CliException("--select は puct か rm");
             int games = args.GetInt("games", 1);
             ulong seed = (ulong)args.GetInt("seed", 1);
@@ -50,7 +60,8 @@ namespace GameMind.Cli
                     m.Config.SimultaneousSelection = select == "rm" ? SimultaneousSelection.RegretMatching : SimultaneousSelection.DecoupledPuct;
                     return m;
                 },
-                _ when spec.StartsWith("model:", StringComparison.Ordinal) => ModelController(spec.Substring(6), sims, think, predict, select),
+                _ when spec.StartsWith("model:", StringComparison.Ordinal) => ModelController(spec.Substring(6), sims, think, predict, select, -1, 0f, 1f, 0f),
+                _ when spec.StartsWith("mix:", StringComparison.Ordinal) => ModelController(spec.Substring(4), sims, think, predict, select, rollout, netWeight, priorTemp, heuPrior),
                 "heuristic" => InstantController.Heuristic,
                 "random" => InstantController.Random,
                 _ => throw new CliException("unknown ai: " + spec + "（mcts | model:<model.gmm> | heuristic | random）"),
@@ -91,7 +102,7 @@ namespace GameMind.Cli
         }
 
         /// <summary>学習済みのネットで読む MCTS のコントローラーを作る関数（試合ごとにネットを複製する）。</summary>
-        private static Func<ILaneController> ModelController(string path, int sims, int think, bool predict, string select)
+        private static Func<ILaneController> ModelController(string path, int sims, int think, bool predict, string select, int rollout, float netWeight, float priorTemp, float heuPrior)
         {
             if (!File.Exists(path)) throw new CliException("model not found: " + path);
             GameMind.Neural.GameMindModel model;
@@ -107,10 +118,11 @@ namespace GameMind.Cli
             var space = new LaneSiegeActionSpace();
             var diff = model.FindDifferences(encoder.Shape, space.Size, 2, new LaneSiegeGame().SchemaVersion);
             if (diff.Count > 0) throw new CliException(path + " is not compatible with lanes: " + string.Join("; ", diff));
-            string label = Path.GetFileNameWithoutExtension(path) + $"({sims * think}/decision)";
+            string label = (rollout < 0 ? "" : "mix-") + Path.GetFileNameWithoutExtension(path) + $"({sims * think}/decision)";
             return () =>
             {
-                var evaluator = new GameMind.Neural.NeuralEvaluator<LaneSiegeState, LaneAction>(model.Network.Clone(), encoder, space);
+                IEvaluator<LaneSiegeState, LaneAction> evaluator = new GameMind.Neural.NeuralEvaluator<LaneSiegeState, LaneAction>(model.Network.Clone(), encoder, space);
+                if (rollout >= 0) evaluator = new MixedLaneEvaluator(evaluator, rollout, netWeight, priorTemp, heuPrior);
                 var m = new MctsLaneController(evaluator, sims, think, predict, 1, label);
                 m.Config.SimultaneousSelection = select == "rm" ? SimultaneousSelection.RegretMatching : SimultaneousSelection.DecoupledPuct;
                 return m;
