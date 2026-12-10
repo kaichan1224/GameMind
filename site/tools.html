@@ -254,8 +254,12 @@ dotnet run --project GameMind.Cli -c Release -- --help</pre>
 
   <h2 id="lanes"><code>lanes</code>：レーン攻城戦を対戦させる</h2>
 <pre>gamemind lanes [options]
-  --a &lt;ai&gt; --b &lt;ai&gt;        mcts | model:&lt;model.gmm&gt; | heuristic | random（既定 mcts と heuristic）
+  --a &lt;ai&gt; --b &lt;ai&gt;        mcts | model:&lt;model.gmm&gt; | mix:&lt;model.gmm&gt; | heuristic | random（既定 mcts と heuristic）
                            model: は学習済みのネットで読む MCTS（ロールアウトの代わりにネットの事前確率と価値を使う）
+                           mix: は事前確率をネット、価値をロールアウト（と --net-weight の割合でネット）から取る MCTS
+  --net-weight &lt;x&gt;         mix: の価値に占めるネットの重み 0〜1（既定 0）
+  --prior-temp &lt;x&gt;         mix: のネットの事前確率の温度（既定 1。大きいほど平ら）
+  --heuristic-prior &lt;x&gt;    mix: の事前確率に占める手書きの点数の重み 0〜1（既定 0.7）
   --sims &lt;n&gt;               MCTS の 1 ティックあたりのシミュレーション回数（既定 40）
   --think &lt;ticks&gt;          MCTS の 1 回の判断にかけるティック数 = 反応遅延（既定 5 = 0.5 秒）
   --rollout &lt;n&gt;            MCTS の評価のロールアウトの周期数（既定 30）
@@ -267,7 +271,7 @@ dotnet run --project GameMind.Cli -c Release -- --help</pre>
   --json &lt;path&gt;            最初の試合のリプレイを JSON で書く</pre>
 <pre>$ gamemind lanes --seed 7 --html replay.html
 game 1: mcts(200/decision) (blue) vs heuristic (red) seed 7 → mcts, crowns 1-0, 180.0s, 3366 ms</pre>
-  <p>できた <code>replay.html</code> はブラウザで開くだけで再生できます（<a href="play.html#lanes">体験ページ</a>に例があります）。<code>--think 10</code> で反応を遅くしたり、<code>--select rm</code> で同時手番の選び方を変えたりして、勝率の変化を比べられます。</p>
+  <p>できた <code>replay.html</code> はブラウザで開くだけで再生できます（<a href="play.html#lanes">体験ページ</a>に例があります）。<code>--think 10</code> で反応を遅くしたり、<code>--select rm</code> で同時手番の選び方を変えたりして、勝率の変化を比べられます。<code>--a mix:model.gmm</code> は、ゲームのサンプルと同じ読み方（事前確率はネットと手書きの点数を 3:7 で混ぜ、価値はロールアウト）です。</p>
 
   <h2 id="trouble">うまくいかないとき</h2>
   <ul>

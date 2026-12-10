@@ -116,7 +116,10 @@ namespace GameMind.Samples.Unity.Lanes
 
         private IEvaluator<LaneSiegeState, LaneAction> CreateEvaluator()
         {
-            if (model != null && modelOk) return model.CreateEvaluator(new LaneSiegeEncoder(), new LaneSiegeActionSpace(), 2);
+            // ネットの方策だけでは「待つ」に偏って読みが浅くなる。手書きの点数と 3:7 で混ぜた事前確率と、
+            // ロールアウトの価値で読む（ロールアウトだけの MCTS に 40 局で 75%。docs/progress/unity-games.md）
+            if (model != null && modelOk)
+                return new MixedLaneEvaluator(model.CreateEvaluator(new LaneSiegeEncoder(), new LaneSiegeActionSpace(), 2), 8, 0f, 1f, 0.7f);
             return new LaneEvaluator(8);
         }
 
