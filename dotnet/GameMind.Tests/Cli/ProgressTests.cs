@@ -80,6 +80,33 @@ namespace GameMind.Tests.Cli
         }
 
         [Fact]
+        public void StatusFileShowsRemainingTimeAndProgressCommandReadsIt()
+        {
+            string path = Path.Combine(dir, "p.json");
+            var clock = new DateTime(2026, 12, 10, 1, 0, 0);
+            var p = new ProgressLine("distill: teacher games", "games", 0, new StringWriter(), () => clock, path);
+            Assert.NotNull(p.Callback);
+            p.Report(0, 200);
+            var start = GameMind.Neural.JsonValue.Parse(File.ReadAllText(path));
+            Assert.Equal(0, start.GetNumber("done", -1));
+            Assert.Contains("starting", ProgressCommand.Describe(start, clock));
+            System.Threading.Thread.Sleep(50);
+            p.Report(50, 200);
+            var mid = GameMind.Neural.JsonValue.Parse(File.ReadAllText(path));
+            Assert.Equal(50, mid.GetNumber("done", 0));
+            Assert.Equal(25, mid.GetNumber("percent", 0));
+            Assert.True(mid.GetNumber("remainingSeconds", -1) > 0);
+            Assert.StartsWith("2026-12-10T01:00", mid.GetString("finishesAt", ""));
+            string text = ProgressCommand.Describe(mid, clock);
+            Assert.StartsWith("[distill: teacher games] 50/200 games (25.0%)", text);
+            Assert.Contains("left (finishes around 01:00)", text);
+            // 更新が長く止まっていたら知らせる
+            Assert.Contains("last updated 1h00m ago", ProgressCommand.Describe(mid, clock.AddHours(1)));
+            // 書きかけの一時ファイルは残らない
+            Assert.False(File.Exists(path + ".tmp"));
+        }
+
+        [Fact]
         public void ArenaReportsEveryGameAndKeepsResultsUnchanged()
         {
             var game = new TicTacToeGame();
@@ -112,16 +139,43 @@ namespace GameMind.Tests.Cli
             Assert.True(oc == 0, oo + oe);
             Assert.Matches(@"\[offline Imitation\] (\d+)/\1 steps \(100\.0%\)", oe);
 
-            var (tc, to, te) = Run("train", "--rules", "tictactoe", "--out", run, "--iterations", "2", "--games", "4", "--sims", "8", "--fast-sims", "4", "--threads", "2", "--progress", "0.001");
+            string trainConfig = Path.Combine(dir, "train.json");
+            File.WriteAllText(trainConfig, "{\"trainStepsPerIteration\":12,\"minReplaySamples\":1}");
+            var (tc, to, te) = Run("train", "--rules", "tictactoe", "--out", run, "--config", trainConfig, "--iterations", "2", "--games", "4", "--sims", "8", "--fast-sims", "4", "--threads", "2", "--progress", "0.001");
             Assert.True(tc == 0, to + te);
             Assert.Contains("[iteration 2/2 self-play] 4/4 games (100.0%)", te);
+            Assert.Contains("[iteration 1/2 training] 12/12 steps (100.0%)", te);
             Assert.Contains("[train] 1/2 iterations (50.0%)", to);
+            // train は <out>/progress.json に書き、終わったら全体の終了を記録する
+            var status = GameMind.Neural.JsonValue.Parse(File.ReadAllText(Path.Combine(run, "progress.json")));
+            Assert.True(status.Get("context").GetBool("runFinished", false));
+            Assert.Equal(2, status.Get("context").GetNumber("iteration", 0));
+            var (pc, po, _) = Run("progress", run);
+            Assert.True(pc == 0, po);
+            Assert.Contains("run: 2/2 iterations", po);
+            Assert.Contains("finished", po);
+            var (hc, ho, _) = Run("dashboard", "--run", run);
+            Assert.True(hc == 0, ho);
+            Assert.Contains("\"progress\":{", File.ReadAllText(Path.Combine(run, "dashboard.html")));
+
+            // offline は大きなログの読み込みも数える（MB）
+            Assert.Contains("[offline: reading logs.gmr]", oe);
 
             var (dc, dout, de) = Run("distill", "--rules", "tictactoe", "--teacher", Path.Combine(run, "model.gmm"), "--out", student, "--games", "4", "--sims", "8",
                 "--steps", "20", "--batch", "16", "--threads", "2", "--progress", "0.001");
             Assert.True(dc == 0, dout + de);
             Assert.Contains("[distill: teacher games] 4/4 games (100.0%)", de);
             Assert.Contains("[distill: student training] 20/20 steps (100.0%)", de);
+
+            // --progress-file：標準エラーを止めても状態ファイルには書く
+            string statusPath = Path.Combine(dir, "record-progress.json");
+            var (sc, so, se) = Run("record", "--rules", "tictactoe", "--a", "random", "--b", "random", "--games", "3", "--out", logs, "--progress", "0", "--progress-file", statusPath);
+            Assert.True(sc == 0, so + se);
+            Assert.DoesNotContain("[record]", se);
+            var rec = GameMind.Neural.JsonValue.Parse(File.ReadAllText(statusPath));
+            Assert.Equal("record", rec.GetString("label", ""));
+            Assert.Equal(3, rec.GetNumber("done", 0));
+            Assert.True(rec.GetBool("finished", false));
 
             // --progress 0 で書かない
             var (qc, qo, qe) = Run("record", "--rules", "tictactoe", "--a", "random", "--b", "random", "--games", "2", "--out", logs, "--progress", "0");

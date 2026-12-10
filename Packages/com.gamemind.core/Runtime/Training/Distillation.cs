@@ -125,6 +125,7 @@ namespace GameMind.Training
             var outS = student.CreateOutput();
             bool tr = tc.Kind == NetworkKind.Transformer;
             var sym = config.UseSymmetry ? symmetry : null;
+            progress?.Invoke(0, config.Steps);
             for (int step = 0; step < config.Steps; step++)
             {
                 for (int r = 0; r < b; r++)

@@ -36,6 +36,7 @@ namespace GameMind.Cli
             new AccuracyCommand(),
             new ModelsCommand(),
             new DashboardCommand(),
+            new ProgressCommand(),
             new RecordCommand(),
             new ExportCommand(),
             new VerifyCommand(),

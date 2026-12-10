@@ -294,6 +294,9 @@ namespace GameMind.Training
         /// <summary>自己対戦の対局が 1 局終わるたびに呼ばれる（反復ごとに 0 から数え直す。null なら呼ばない。ワーカーのスレッドから呼ばれる）。</summary>
         public ProgressCallback SelfPlayProgress { get; set; }
 
+        /// <summary>学習のステップが 1 つ終わるたびに呼ばれる（反復ごとに 0 から数え直し、始めに 0 で呼ぶ。null なら呼ばない）。</summary>
+        public ProgressCallback TrainProgress { get; set; }
+
         private Xoshiro256 RngFor(int iteration, ulong purpose) => new Xoshiro256(GameLog.Mix(GameLog.Mix(Config.Seed, (ulong)iteration), purpose));
 
         /// <summary>反復を 1 回行う。</summary>
@@ -383,12 +386,15 @@ namespace GameMind.Training
                     ? Config.TrainStepsPerIteration
                     : (int)Math.Ceiling(report.NewSamples * Config.SampleReuse / Math.Max(1, Config.Trainer.BatchSize));
                 var trng = RngFor(iter, 3);
+                var progress = TrainProgress;
+                progress?.Invoke(0, steps);
                 for (int s = 0; s < steps; s++)
                 {
                     var l = trainer.TrainStep(replay, trng);
                     report.PolicyLoss = l.Policy;
                     report.ValueLoss = l.Value;
                     report.TotalLoss = l.Total;
+                    progress?.Invoke(s + 1, steps);
                 }
                 report.TrainSteps = steps;
             }

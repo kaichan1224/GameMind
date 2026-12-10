@@ -213,6 +213,8 @@ namespace GameMind.Cli
                 foreach (var l in lines.Skip(Math.Max(0, lines.Length - 40))) logLines.Add(JsonValue.From(l));
             }
             data.Set("log", logLines);
+            var progress = ProgressCommand.ReadStatus(Path.Combine(run, "progress.json"));
+            if (progress != null) data.Set("progress", progress);
             string json = data.ToString().Replace("</", "<\\/");
             return LoadTemplate().Replace("/*DATA*/null", json);
         }

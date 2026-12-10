@@ -155,7 +155,7 @@ gamemind dashboard --run runs/v1 --watch 60
 
 ネットの構成：`--network`（`train`・`offline`・`distill`）と設定ファイルの `"network"` は、ゲームの既定の構成に**書いた項目だけを重ねます**。入力の形・行動の数・補助ヘッドはゲームで決まるので書かなくてよく、大きさの名前（`tiny`・`small`・`medium`・`large`）も使えます。`gamemind network --rules ... --network ... --compare` は、決まった構成・パラメータ数・推論時間と、大きさごとの比較を出します。項目の書き間違いはエラーになります。選び方は [docs/design/model-architecture.md](docs/design/model-architecture.md) を参照してください。
 
-途中経過：`record`・`arena`・`offline`・`distill`・`train` は、終わった数・経過時間・残り時間の見込み・終わる時刻を、30 秒ごとに標準エラーへ 1 行ずつ書きます（`--progress <秒>` で間隔を変え、`0` で止める）。結果の行（標準出力）とは混ざりません。長い処理を `| tail` に通すと終わるまで何も見えないので、`> run.log 2>&1` のようにファイルに書いて `tail -f run.log` で見てください。
+途中経過：`record`・`arena`・`offline`・`distill`・`train` は、終わった数・経過時間・残り時間の見込み・終わる時刻を、30 秒ごとに標準エラーへ 1 行ずつ書きます（`--progress <秒>` で間隔を変え、`0` で止める）。結果の行（標準出力）とは混ざりません。`--progress-file <path>` を付けると同じ内容を JSON ファイルにも書き直し、`train` は指定がなくても `<out>/progress.json` に、反復全体の残り時間と一緒に書きます。どこからでも `gamemind progress <out>`（`--watch 30` で更新し続ける）で読め、`gamemind dashboard --run <out>` の「今の進み具合」にも出ます。長い処理を `| tail` に通すと標準エラー以外は終わるまで見えないので、`> run.log 2>&1` のようにファイルに書いて `tail -f run.log` で見るか、`--progress-file` を使ってください。
 
 ## サンプル
 

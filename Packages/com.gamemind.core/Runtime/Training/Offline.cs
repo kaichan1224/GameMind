@@ -233,6 +233,7 @@ namespace GameMind.Training
             var trainer = new NetworkTrainer(network, tc, symmetry);
             var slots = new int[batch];
             long totalSteps = (long)stepsPerEpoch * Math.Max(1, config.Epochs);
+            progress?.Invoke(0, totalSteps);
             for (int epoch = 0; epoch < Math.Max(1, config.Epochs); epoch++)
             {
                 if (config.Mode == OfflineMode.AdvantageWeighted)
