@@ -188,7 +188,14 @@ namespace GameMind.Training
         /// <summary>
         /// network をデータで学習する（その場で更新し、最後に EMA の重みを network に書く）。
         /// </summary>
-        public static OfflineReport Train(Network network, OfflineDataset data, OfflineConfig config, ISymmetry symmetry, ulong seed, Action<string> log = null)
+        /// <param name="network">学習するネット。</param>
+        /// <param name="data">学習データ。</param>
+        /// <param name="config">学習の設定。</param>
+        /// <param name="symmetry">盤の対称性（水増しに使う）。</param>
+        /// <param name="seed">乱数のシード。</param>
+        /// <param name="log">エポックごとの記録の出力先。</param>
+        /// <param name="progress">ステップごとの進み具合の通知（全エポック通しての数。null なら呼ばない）。</param>
+        public static OfflineReport Train(Network network, OfflineDataset data, OfflineConfig config, ISymmetry symmetry, ulong seed, Action<string> log = null, ProgressCallback progress = null)
         {
             config = config ?? new OfflineConfig();
             var report = new OfflineReport();
@@ -225,6 +232,8 @@ namespace GameMind.Training
             if (tc.TotalSteps <= 0) tc.TotalSteps = stepsPerEpoch * Math.Max(1, config.Epochs);
             var trainer = new NetworkTrainer(network, tc, symmetry);
             var slots = new int[batch];
+            long totalSteps = (long)stepsPerEpoch * Math.Max(1, config.Epochs);
+            progress?.Invoke(0, totalSteps);
             for (int epoch = 0; epoch < Math.Max(1, config.Epochs); epoch++)
             {
                 if (config.Mode == OfflineMode.AdvantageWeighted)
@@ -240,6 +249,7 @@ namespace GameMind.Training
                     var l = trainer.TrainOn(buffer, slots, rng);
                     report.FinalLoss = l.Total;
                     report.Steps++;
+                    progress?.Invoke(report.Steps, totalSteps);
                 }
                 var infer = trainer.CreateInferenceNetwork();
                 double acc = nVal > 0 ? Metrics.Top1Agreement(infer, buffer, val) : double.NaN;

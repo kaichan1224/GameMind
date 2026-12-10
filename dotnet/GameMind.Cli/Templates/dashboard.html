@@ -41,6 +41,9 @@ tr.best td{font-weight:700}tr.best td:first-child::after{content:" 最良";color
 pre{background:var(--panel);border-radius:12px;padding:12px 14px;font-size:12.5px;line-height:1.5;overflow-x:auto;max-height:360px}
 .empty{color:var(--muted);font-size:14px;padding:30px 0;text-align:center}
 .note{font-size:13px;color:var(--muted);margin-top:6px}
+.prog{margin-top:18px}.prog .row{display:grid;grid-template-columns:minmax(120px,220px) minmax(0,1fr) auto;gap:12px;align-items:center;margin:8px 0;font-size:14px}
+.prog .track{height:10px;border-radius:5px;background:var(--line);overflow:hidden}.prog .fill{height:100%;border-radius:5px;background:var(--a)}
+.prog .t{color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -49,6 +52,7 @@ pre{background:var(--panel);border-radius:12px;padding:12px 14px;font-size:12.5p
   <h1 id="title">学習ダッシュボード</h1>
   <div class="sub" id="net"></div>
   <div class="kpis" id="kpis"></div>
+  <section class="card prog" id="progress" hidden><h3>今の進み具合</h3><p id="progNote"></p><div id="progRows"></div></section>
 
   <div class="grid2" style="margin-top:20px">
     <section class="card"><h3>強さの推移</h3><p>純 MCTS（同じ探索回数）との対戦の得点率。50% が互角</p>
@@ -192,6 +196,30 @@ if (extra.length) {
   document.getElementById("extraWrap").innerHTML = `<h2>別に測った精度</h2><div class="scroll"><table><tr><th>モデル</th><th>データ</th><th>局面</th><th>手の一致</th><th>上位 3 手</th><th>勝敗的中</th><th>Brier</th><th>ECE</th></tr>` +
     extra.map(a => `<tr><td class="l">${esc(a.model)}</td><td class="l">${esc(a.data)}</td><td>${a.samples.toLocaleString()}</td><td>${pct(a.policyTop1)}</td><td>${pct(a.policyTop3)}</td><td>${pct(a.winnerAccuracy)}</td><td>${num(a.brier)}</td><td>${num(a.calibrationError)}</td></tr>`).join("") + `</table></div>`;
 }
+// 今の進み具合（progress.json）：反復全体と、いまの段階（自己対戦・学習など）
+(function () {
+  const P = D.progress;
+  if (!P) return;
+  const dur = s => s == null ? "—" : s >= 3600 ? `${Math.floor(s / 3600)} 時間 ${Math.round(s % 3600 / 60)} 分` : s >= 60 ? `${Math.round(s / 60)} 分` : `${Math.round(s)} 秒`;
+  const clock = t => t ? t.slice(11, 16) : "";
+  const row = (name, ratio, text) => `<div class="row"><span>${esc(name)}</span><div class="track"><div class="fill" style="width:${Math.max(0, Math.min(100, ratio * 100)).toFixed(1)}%"></div></div><span class="t">${esc(text)}</span></div>`;
+  let html = "";
+  const C = P.context;
+  if (C) {
+    const text = C.runFinished ? `${C.iteration}/${C.iterations} 反復　終了` :
+      `${C.iteration}/${C.iterations} 反復` + (C.runRemainingSeconds != null ? `　残り約 ${dur(C.runRemainingSeconds)}（${clock(C.runFinishesAt)} ごろ）` : "");
+    html += row("学習全体", C.iterations > 0 ? C.iteration / C.iterations : 0, text);
+  }
+  if (!(C && C.runFinished)) {
+    const unitJa = { games: "局", steps: "ステップ", iterations: "反復", MB: "MB" }[P.unit] || P.unit;
+    const text = P.finished ? `${P.done}/${P.total} ${unitJa}　終了` :
+      `${P.done}/${P.total} ${unitJa}（${(P.percent || 0).toFixed(1)}%）` + (P.remainingSeconds != null ? `　残り約 ${dur(P.remainingSeconds)}（${clock(P.finishesAt)} ごろ）` : "");
+    html += row(P.label, P.total > 0 ? P.done / P.total : 0, text);
+  }
+  document.getElementById("progRows").innerHTML = html;
+  document.getElementById("progNote").textContent = `最終更新 ${(P.updatedAt || "").replace("T", " ")}。残り時間は、ここまでの平均の速さが続くとした見込み`;
+  document.getElementById("progress").hidden = false;
+})();
 document.getElementById("log").textContent = (D.log || []).join("\n") || "—";
 }
 </script>

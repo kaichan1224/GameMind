@@ -223,15 +223,28 @@ namespace GameMind.Training
         }
 
         /// <summary>ファイルの全対局を読む。</summary>
-        public static List<GmrGame> ReadAll(string path, out GmrHeader header)
+        public static List<GmrGame> ReadAll(string path, out GmrHeader header) => ReadAll(path, out header, null);
+
+        /// <summary>ファイルの全対局を読む。1 局読むたびに、読んだバイト数とファイルの大きさを progress に知らせる。</summary>
+        /// <param name="path">.gmr ファイルのパス。</param>
+        /// <param name="header">見出し。</param>
+        /// <param name="progress">進み具合の通知（バイト単位。null なら呼ばない）。</param>
+        public static List<GmrGame> ReadAll(string path, out GmrHeader header, ProgressCallback progress)
         {
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             using (var r = new BinaryReader(fs, Encoding.UTF8))
             {
+                long length = fs.Length;
+                progress?.Invoke(0, length);
                 header = ReadHeader(r);
                 var list = new List<GmrGame>();
                 GmrGame g;
-                while ((g = ReadGame(r, header)) != null) list.Add(g);
+                while ((g = ReadGame(r, header)) != null)
+                {
+                    list.Add(g);
+                    progress?.Invoke(Math.Min(fs.Position, length), length);
+                }
+                progress?.Invoke(length, length);
                 return list;
             }
         }
