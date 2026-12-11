@@ -11,7 +11,7 @@
 # やること:
 #   1. manifest.json にパッケージ（file:<repo>/Packages/com.gamemind.core）と testables を足す
 #   2. Samples~/* を Assets/Samples/GameMind/ に、demo/WebGL/Assets を Assets/ に同期する（.meta ごと。GUID を保つ）
-#   3. SampleScenes.Create でレーン攻城戦・コマンドバトルのシーンを作り（モデルとフォントを割り当てる）、Samples~ に書き戻す
+#   3. SampleScenes.Create でレーン攻城戦・コマンドバトル・五目並べのシーンを作り（モデルとフォントを割り当てる）、Samples~ に書き戻す
 #   4. BuildDemo.WebGL でビルドする
 set -euo pipefail
 
@@ -67,7 +67,7 @@ rsync -a "$repo/demo/WebGL/Assets/" "$project/Assets/"
 
 # 3. シーン
 run_unity "$project/scenes.log" -executeMethod SampleScenes.Create -quit
-for game in Lanes CommandBattle; do
+for game in Lanes CommandBattle Gomoku; do
   cp "$project/Assets/Samples/GameMind/$game/$game.unity" "$repo/Packages/com.gamemind.core/Samples~/$game/$game.unity"
 done
 python3 "$repo/tools/unity_meta.py" >/dev/null

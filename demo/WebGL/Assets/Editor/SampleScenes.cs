@@ -5,7 +5,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 
 /// <summary>
-/// レーン攻城戦とコマンドバトルのサンプルのシーンを作り直す。カメラと遊ぶためのコンポーネントを置き、学習済みモデル（Models/*.gmm）と
+/// レーン攻城戦・コマンドバトル・五目並べのサンプルのシーンを作り直す。カメラと遊ぶためのコンポーネントを置き、学習済みモデル（Models/*.gmm）と
 /// 日本語フォント（Fonts/*.ttf）をインスペクターの欄に割り当てて Assets/Samples/GameMind/&lt;Name&gt;/&lt;Name&gt;.unity に保存する。
 /// tools/build_webgl.sh がこれを呼び、できたシーンをパッケージの Samples~ に書き戻す。
 /// 実行例: Unity -batchmode -nographics -projectPath &lt;project&gt; -executeMethod SampleScenes.Create -quit
@@ -14,12 +14,13 @@ public static class SampleScenes
 {
     private const string Root = "Assets/Samples/GameMind";
 
-    /// <summary>2 つのシーンを作る。</summary>
+    /// <summary>3 つのシーンを作る。</summary>
     public static void Create()
     {
         AssetDatabase.Refresh();
         Make("Lanes", typeof(GameMind.Samples.Unity.Lanes.LanesGame), "Lanes", new Color(0.07f, 0.09f, 0.12f));
         Make("CommandBattle", typeof(GameMind.Samples.Unity.Battle.BattleDemo), "CommandBattle Demo", new Color(0.05f, 0.06f, 0.1f));
+        Make("Gomoku", typeof(GameMind.Samples.Unity.GomokuDemo), "Gomoku Demo", new Color(0.05f, 0.07f, 0.11f));
         AssetDatabase.SaveAssets();
     }
 
