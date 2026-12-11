@@ -60,8 +60,9 @@
     </div>
     <div class="card" id="about-Gomoku">
       <h3>五目並べ 9×9</h3>
-      <p>CPU で 15 分の自己対戦で学習したネット（491 KB の fp16 モデル）で打ちます。ヒントを押すと、AI がどこを読んでいるかのヒートマップと、その手を選んだ理由が出ます。</p>
-      <p class="small muted">見どころ：ニューラルネット＋MCTS、<code>.gmm</code> の推論照合、探索の説明。</p>
+      <p>CPU で 15 分の自己対戦で学習したネット（491 KB の fp16 モデル）と MCTS で打ちます。「AI サポート」をつけると、おすすめの手（番号と勝率）、読み筋、盤の注意の印（止めないと負ける点・AI の狙い・あなたの勝ちの点）が出ます。</p>
+      <p>AI は打つたびに理由（四を止めた、三を作った…）と、あなたの次の手の予想を言います。あなたの手は勝率の変化で「最善・好手・緩手・疑問手・悪手」に分かれ、対局の後に、いちばん勝率を落とした手を振り返れます。</p>
+      <p class="small muted">見どころ：ニューラルネット＋MCTS、<code>.gmm</code> の推論照合、探索の説明、形の判定（GomokuAnalysis）。</p>
     </div>
     <div class="card" id="about-Poker">
       <h3>Leduc ポーカー</h3>
@@ -101,7 +102,7 @@
 <script>
 (function () {
   var scenes = { Lanes: "レーン攻城戦", CommandBattle: "コマンドバトル", Gomoku: "五目並べ 9×9", Poker: "Leduc ポーカー" };
-  var english = { Gomoku: true, Poker: true };
+  var english = { Poker: true };
   var current = "Lanes";
   var m = /[?&]scene=(\w+)/.exec(location.search);
   if (m && scenes[m[1]]) current = m[1];
