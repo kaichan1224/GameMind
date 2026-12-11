@@ -17,3 +17,4 @@ GameMind の実装記録の索引です。各マイルストーンの詳細は `
 | — | GitHub Pages のサイト（解説・体験・使い方・論文サーベイ・課題） | 実装済み（未公開） | [site.md](progress/site.md) |
 | — | 説明可能 AI の改善（解説の照合・対比・誤差・見えない情報・運・寄与の検査・監査・概念・対話） | 実装済み（未マージ） | [xai.md](progress/xai.md) |
 | — | Unity サンプル：レーン攻防とコマンドバトル（学習済みモデル・説明・WebGL） | 実装済み（未マージ） | [unity-games.md](progress/unity-games.md) |
+| — | Unity サンプル：五目並べの UI/UX と AI サポート（おすすめ・注意の印・予測・手の評価） | 実装済み（未マージ） | [gomoku-ux.md](progress/gomoku-ux.md) |

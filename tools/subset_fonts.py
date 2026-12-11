@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""サンプル（レーン攻城戦・コマンドバトル）に入れる日本語フォントを、使う字だけに絞って作る。
+"""サンプル（レーン攻城戦・コマンドバトル・五目並べ）に入れる日本語フォントを、使う字だけに絞って作る。
 
 WebGL の既定のフォントには日本語の字がない（M6）。そこで SIL Open Font License のフォントを同梱するが、
 そのままだと 1 本 3 MB 前後あるので、サンプルと説明可能 AI の文章に出てくる字（＋かな・英数字・記号）だけに絞る。
@@ -23,7 +23,7 @@ import sys
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 PKG = os.path.join(ROOT, "Packages", "com.gamemind.core")
-TARGETS = [os.path.join(PKG, "Samples~", "Lanes", "Fonts"), os.path.join(PKG, "Samples~", "CommandBattle", "Fonts")]
+TARGETS = [os.path.join(PKG, "Samples~", g, "Fonts") for g in ("Lanes", "CommandBattle", "Gomoku")]
 FONTS = [
     # (元のファイル名, 同梱するファイル名, ライセンスのファイル名)
     ("MPLUSRounded1c-Medium.ttf", "MPLUSRounded1c-Medium-Subset.ttf", "OFL-MPLUSRounded1c.txt"),
