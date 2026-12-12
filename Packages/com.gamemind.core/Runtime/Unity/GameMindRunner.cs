@@ -57,7 +57,7 @@ namespace GameMind.Unity
 
         /// <summary>
         /// 非同期に探索する。MonoBehaviour から await すれば、続きはメインスレッドで実行される。
-        /// キャンセルするとフレーム分割では次のフレームで止まり、ワーカースレッドでは結果を捨てる（探索自体は予算まで走る）。
+        /// キャンセルするとフレーム分割では次のフレームで止まり、ワーカースレッドでは探索を早めに打ち切って結果を捨てる。
         /// </summary>
         /// <param name="state">局面（複製して使うので、呼び出し後に変更してよい）。</param>
         /// <param name="player">考えるプレイヤー（視点）。</param>
@@ -126,10 +126,11 @@ namespace GameMind.Unity
             return agent.AdvanceRoot(player, action);
         }
 
-        /// <summary>実行器を破棄する。進行中のフレーム分割の探索はキャンセルされる。</summary>
+        /// <summary>実行器を破棄する。進行中のフレーム分割の探索はキャンセルされ、ワーカースレッドの探索は早めに打ち切られる。</summary>
         public void Dispose()
         {
             disposed = true;
+            if (busy) agent.RequestStop();
         }
 
         private void BeginWork()
@@ -144,7 +145,12 @@ namespace GameMind.Unity
             try
             {
                 // 完了はワーカースレッドで行う（同期コンテキストに依存しない）。呼び出し側の await は、呼び出し側のコンテキスト（メインスレッド）で再開する。
-                var result = await Task.Run(() => agent.Search(root, player, seed), CancellationToken.None).ConfigureAwait(false);
+                // 取り消されたら探索を早めに打ち切る（結果は捨てる）。以前は予算を使い切るまで走り続けていた
+                SearchResult<TAction> result;
+                using (token.Register(agent.RequestStop))
+                {
+                    result = await Task.Run(() => agent.Search(root, player, seed), CancellationToken.None).ConfigureAwait(false);
+                }
                 token.ThrowIfCancellationRequested();
                 if (disposed) throw new OperationCanceledException("GameMindRunner was disposed.");
                 LastResult = result;

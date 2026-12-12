@@ -268,13 +268,7 @@ namespace GameMind.Training
                 var z = buffer.ZSpan(s);
                 var q = buffer.QSpan(s);
                 var dstV = new Span<float>(value.Data, r * vs, vs);
-                if (wdl)
-                {
-                    float zt = z[0], qt = Math.Max(-1f, Math.Min(1f, q[0]));
-                    dstV[0] = (1f - a) * (zt > 0f ? 1f : 0f) + a * Math.Max(qt, 0f);
-                    dstV[1] = (1f - a) * (zt == 0f ? 1f : 0f) + a * (1f - Math.Abs(qt));
-                    dstV[2] = (1f - a) * (zt < 0f ? 1f : 0f) + a * Math.Max(-qt, 0f);
-                }
+                if (wdl) WdlTarget(z[0], q[0], a, dstV);
                 else
                 {
                     for (int j = 0; j < players; j++) dstV[j] = (1f - a) * z[j] + a * q[j];
@@ -306,6 +300,21 @@ namespace GameMind.Training
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// WDL ヘッドの教師（勝ち・引き分け・負けの確率）を、最終結果 z と探索値 q を qWeight で混ぜて dest に書く。
+        /// どちらも [−1, 1] に丸めてから W = max(v, 0)、D = 1 − |v|、L = max(−v, 0) に写す。期待値 W − L は v に一致し、
+        /// ±1・0 の結果では従来の one-hot と同じになる。時間切れの僅差（例 z = +0.02）を完勝として学習しないための連続の写像。
+        /// </summary>
+        public static void WdlTarget(float z, float q, float qWeight, Span<float> dest)
+        {
+            float zt = Math.Max(-1f, Math.Min(1f, z));
+            float qt = Math.Max(-1f, Math.Min(1f, q));
+            float a = qWeight;
+            dest[0] = (1f - a) * Math.Max(zt, 0f) + a * Math.Max(qt, 0f);
+            dest[1] = (1f - a) * (1f - Math.Abs(zt)) + a * (1f - Math.Abs(qt));
+            dest[2] = (1f - a) * Math.Max(-zt, 0f) + a * Math.Max(-qt, 0f);
         }
 
         private void CheckBuffer(ReplayBuffer buffer)

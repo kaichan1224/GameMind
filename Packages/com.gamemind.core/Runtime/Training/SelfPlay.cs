@@ -104,6 +104,12 @@ namespace GameMind.Training
         public bool RecordFastSearches { get; set; }
 
         /// <summary>
+        /// 最大手数で打ち切った（終局していない）対局の価値教師 z の作り方。既定は従来どおり打ち切った局面の
+        /// <see cref="IGameRules{TState,TAction}.GetReturns"/>（判定勝ちなどを定義したゲーム向け）。
+        /// </summary>
+        public TruncatedGameTarget TruncatedGames { get; set; } = TruncatedGameTarget.Returns;
+
+        /// <summary>
         /// 対戦評価（記録しない対局）で、序盤のこの手数までは訪問分布から温度 1 でサンプリングする（同じ対局の繰り返しを防ぐ）。
         /// </summary>
         public int EvaluationOpeningMoves { get; set; } = 2;
@@ -137,6 +143,7 @@ namespace GameMind.Training
             o.Set("temperatureHalfLife", TemperatureHalfLife);
             o.Set("maxMoves", MaxMoves);
             o.Set("recordFastSearches", RecordFastSearches);
+            o.Set("truncatedGames", TruncatedGames.ToString());
             o.Set("evaluationOpeningMoves", EvaluationOpeningMoves);
             o.Set("threads", Threads);
             return o;
@@ -162,10 +169,27 @@ namespace GameMind.Training
             c.TemperatureHalfLife = (float)o.GetNumber("temperatureHalfLife", c.TemperatureHalfLife);
             c.MaxMoves = o.GetInt("maxMoves", c.MaxMoves);
             c.RecordFastSearches = o.GetBool("recordFastSearches", c.RecordFastSearches);
+            string truncated = o.GetString("truncatedGames", c.TruncatedGames.ToString());
+            if (!Enum.TryParse(truncated, true, out TruncatedGameTarget tg) || !Enum.IsDefined(typeof(TruncatedGameTarget), tg))
+                throw new FormatException("unknown truncatedGames '" + truncated + "' (Returns, SearchValue or Drop)");
+            c.TruncatedGames = tg;
             c.EvaluationOpeningMoves = o.GetInt("evaluationOpeningMoves", c.EvaluationOpeningMoves);
             c.Threads = o.GetInt("threads", c.Threads);
             return c;
         }
+    }
+
+    /// <summary>最大手数で打ち切った対局の価値教師の作り方（<see cref="SelfPlayConfig.TruncatedGames"/>）。</summary>
+    public enum TruncatedGameTarget
+    {
+        /// <summary>打ち切った局面の <see cref="IGameRules{TState,TAction}.GetReturns"/>（多くのゲームでは 0＝引き分け）。</summary>
+        Returns = 0,
+
+        /// <summary>z の代わりに、その局面の探索値 q を使う（長引いた対局を引き分けと教えない）。</summary>
+        SearchValue = 1,
+
+        /// <summary>打ち切った対局の教師サンプルを捨てる。</summary>
+        Drop = 2,
     }
 
     /// <summary>1 局の指定：番号・シード・初期局面の種類・席ごとのモデル・記録する席。</summary>
@@ -328,7 +352,7 @@ namespace GameMind.Training
     /// <summary>
     /// 対局を並列に進めるエンジン。自己対戦（教師の記録あり）と対戦評価（記録なし）の両方に使う。
     /// 対局 j はワーカー j % Threads が担当し、ネットの葉の評価は <see cref="LockstepScheduler{TState,TAction}"/> が全対局をまとめて推論する。
-    /// 同じシード・同じスレッド数なら結果は完全に再現する。
+    /// 同じシード・同じスレッド数なら結果は完全に再現する（まとめた推論の評価器が乱数を使わない限り。バッチ非対応のモデルを混ぜると推論のまとめ方が実行ごとに変わるため）。
     /// </summary>
     public sealed class GameRunner<TState, TAction>
     {
@@ -594,7 +618,18 @@ namespace GameMind.Training
                         if (!record && job.RecordSeats == null) kind = 2; // 対戦評価：モデルの設定どおり
                         else kind = sp.FullSearchProbability >= 1f || rng.NextFloat() < sp.FullSearchProbability ? 0 : 1;
                         var searcher = Searcher(model, kind);
-                        var result = searcher.Search(state, p, rng.NextULong());
+                        // バッチ非対応のモデルで考える間は、他のワーカーのまとめた推論を止めない
+                        bool unbatched = owner.models[model].Batched == null;
+                        if (unbatched) scheduler.Suspend(index);
+                        SearchResult<TAction> result;
+                        try
+                        {
+                            result = searcher.Search(state, p, rng.NextULong());
+                        }
+                        finally
+                        {
+                            if (unbatched) scheduler.Resume(index);
+                        }
                         bool useImproved = result.UsedGumbel || simultaneous;
                         var policy = new Span<float>(policyScratch);
                         policy.Clear();
@@ -644,10 +679,13 @@ namespace GameMind.Training
                 played.Returns = (float[])returns.Clone();
                 played.Moves = ply;
 
+                if (played.Truncated && sp.TruncatedGames == TruncatedGameTarget.Drop) played.Samples.Clear();
+                bool useQ = played.Truncated && sp.TruncatedGames == TruncatedGameTarget.SearchValue;
+
                 // 終局後に価値・相手方策・補助目標を埋める
                 foreach (var s in played.Samples)
                 {
-                    for (int j = 0; j < pc; j++) s.Z[j] = returns[(s.Perspective + j) % pc];
+                    for (int j = 0; j < pc; j++) s.Z[j] = useQ ? s.Q[j] : returns[(s.Perspective + j) % pc];
                     s.OpponentAction = FindOpponentAction(moveLog, s.Ply, s.Perspective);
                     if (aux != null)
                     {

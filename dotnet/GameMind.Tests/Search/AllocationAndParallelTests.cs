@@ -31,6 +31,9 @@ namespace GameMind.Tests.Search
         /// <summary>これ以降の Clone をリングから貸し出す（それまでは新しく作る）。</summary>
         public void Arm() => next[1] = 1;
 
+        /// <summary>貸し出しをやめる（BeginSearch のルートの複製を通常どおり新しく作るため）。</summary>
+        public void Disarm() => next[1] = 0;
+
         public TicTacToeState Clone(TicTacToeState s)
         {
             if (next[1] == 0) return s.Copy();
@@ -70,6 +73,9 @@ namespace GameMind.Tests.Search
 
         public void Arm() => next[1] = 1;
 
+        /// <summary>貸し出しをやめる（BeginSearch のルートの複製を通常どおり新しく作るため）。</summary>
+        public void Disarm() => next[1] = 0;
+
         public MatrixGameState Clone(MatrixGameState s)
         {
             if (next[1] == 0) return new MatrixGameState { Action0 = s.Action0, Action1 = s.Action1 };
@@ -98,14 +104,17 @@ namespace GameMind.Tests.Search
             this.output = output;
         }
 
-        private static long MeasureRun<TAction>(Func<SearchSession<TAction>> begin, Action arm, int sims)
+        private static long MeasureRun<TAction>(Func<SearchSession<TAction>> begin, Action arm, Action disarm, int sims)
         {
             // 1 回目：プールや辞書を必要な大きさまで育て、JIT も済ませる
             var warm = begin();
             arm();
             while (!warm.IsComplete) warm.Run(sims);
-            // 2 回目：同じ大きさの探索の Run だけを測る（BeginSearch と GetResult の割り当ては対象外）
+            // 2 回目：同じ大きさの探索の Run だけを測る（BeginSearch と GetResult の割り当ては対象外）。
+            // BeginSearch が保持するルートの複製はリングから借りない（借りると探索中に上書きされ、ルートの局面が変わってしまう）
+            disarm();
             var session = begin();
+            arm();
             long before = GC.GetAllocatedBytesForCurrentThread();
             session.Run(sims);
             long after = GC.GetAllocatedBytesForCurrentThread();
@@ -129,7 +138,7 @@ namespace GameMind.Tests.Search
             var eval = new RolloutEvaluator<TicTacToeState, int>(rules);
             var mcts = new Mcts<TicTacToeState, int, PooledTicTacToeRules, RolloutEvaluator<TicTacToeState, int>>(rules, eval, config);
             var root = new TicTacToeState();
-            long bytes = MeasureRun(() => mcts.BeginSearch(root, 0, 1), rules.Arm, 3000);
+            long bytes = MeasureRun(() => mcts.BeginSearch(root, 0, 1), rules.Arm, rules.Disarm, 3000);
             output.WriteLine($"{name}: {bytes} bytes allocated in 3000 simulations");
             Assert.Equal(0, bytes);
         }
@@ -141,7 +150,7 @@ namespace GameMind.Tests.Search
             var eval = new UniformEvaluator<MatrixGameState, int>(rules);
             var mcts = new Mcts<MatrixGameState, int, PooledMatrixRules, UniformEvaluator<MatrixGameState, int>>(rules, eval,
                 new SearchConfig { Budget = SearchBudget.Simulations(5000) });
-            long bytes = MeasureRun(() => mcts.BeginSearch(new MatrixGameState(), 0, 1), rules.Arm, 5000);
+            long bytes = MeasureRun(() => mcts.BeginSearch(new MatrixGameState(), 0, 1), rules.Arm, rules.Disarm, 5000);
             output.WriteLine($"regret matching: {bytes} bytes");
             Assert.Equal(0, bytes);
         }
@@ -220,6 +229,29 @@ namespace GameMind.Tests.Search
             Assert.Equal(5000, r.Simulations);
             Assert.Equal(2, r.BestAction);
             Assert.True(tree.PoolExhausted);
+        }
+
+        /// <summary>価値に NaN を返す評価器（発散したネットの代わり）。</summary>
+        private sealed class NanEvaluator : IEvaluator<TicTacToeState, int>
+        {
+            public void Evaluate(TicTacToeState state, EvaluationContext<int> context, IRng rng)
+            {
+                context.PriorsWritten = false;
+                for (int i = 0; i < context.Values.Length; i++) context.Values[i] = float.NaN;
+            }
+        }
+
+        [Fact]
+        public void TreeParallelFinishesWhenValuesBecomeNaN()
+        {
+            // 以前は値の和が NaN になると、float の CAS ループ（NaN != NaN）が抜けられず探索が戻らなかった
+            var rules = new TicTacToeRules();
+            var tree = new TreeParallelMcts<TicTacToeState, int, TicTacToeRules, NanEvaluator>(rules,
+                Enumerable.Range(0, 4).Select(_ => new NanEvaluator()).ToArray(),
+                new SearchConfig { Budget = SearchBudget.Simulations(2000) });
+            var task = System.Threading.Tasks.Task.Run(() => tree.Search(new TicTacToeState(), 0, 1));
+            Assert.True(task.Wait(TimeSpan.FromSeconds(30)), "tree-parallel search did not finish with NaN values");
+            Assert.Equal(2000, task.Result.Simulations);
         }
 
         [Fact]

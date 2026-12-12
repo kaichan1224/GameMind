@@ -107,6 +107,7 @@ namespace GameMind.Llm
         /// <param name="question">ユーザーの質問。</param>
         /// <param name="state">AI が手を選んだ局面（手を指す前）。</param>
         /// <param name="explanation">その局面の説明。</param>
+        /// <param name="cancellationToken">取り消し。</param>
         public async Task<QuestionAnswer<TAction>> AskAsync(string question, TState state, Explanation<TAction> explanation,
             CancellationToken cancellationToken = default)
         {

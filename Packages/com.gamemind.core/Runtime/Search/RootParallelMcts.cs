@@ -21,6 +21,7 @@ namespace GameMind
         private readonly Mcts<TState, TAction, TRules, TEval>[] trees;
         private readonly SearchResult<TAction>[] partial;
         private readonly Stopwatch stopwatch = new Stopwatch();
+        private readonly Xoshiro256 mergeRng = new Xoshiro256(0); // 統合後の最終手の選択（温度・意図的なミス）
         private readonly int pc;
 
         /// <param name="rules">ルール（ステートレスでスレッドセーフであること）。</param>
@@ -61,6 +62,7 @@ namespace GameMind
                 trees[i].ReplaceConfig(cfg);
                 trees[i].BeliefModel = BeliefModel;
             }
+            mergeRng.Reseed(seeder.NextULong());
             stopwatch.Restart();
             if (n == 1) partial[0] = trees[0].Search(root, player, seeds[0]);
             else Parallel.For(0, n, new ParallelOptions { MaxDegreeOfParallelism = n }, i => partial[i] = trees[i].Search(root, player, seeds[i]));
@@ -84,6 +86,17 @@ namespace GameMind
             result.RootValues = values;
             result.Simulations = sims;
             result.NodeCount = nodes;
+            for (int i = 0; i < partial.Length; i++)
+            {
+                var r = partial[i];
+                result.UsedGumbel |= r.UsedGumbel;
+                // 証明は厳密なので、どれか 1 つのスレッドで証明されていればそれを使う
+                if (!result.IsProven && r.IsProven)
+                {
+                    result.IsProven = true;
+                    result.ProvenValues = (float[])r.ProvenValues.Clone();
+                }
+            }
 
             var policies = new List<PlayerPolicy<TAction>>();
             IReadOnlyList<ActionStats<TAction>> own = Array.Empty<ActionStats<TAction>>();
@@ -97,17 +110,7 @@ namespace GameMind
             result.RootPolicies = policies;
             result.Actions = own;
             result.HasAction = own.Count > 0;
-            if (own.Count > 0)
-            {
-                // 同時手番（平均方策）なら改善方策、それ以外は合算した訪問回数で選ぶ
-                bool byPolicy = policies.Count > 1 && Config.SimultaneousSelection == SimultaneousSelection.RegretMatching;
-                int best = 0;
-                for (int i = 1; i < own.Count; i++)
-                {
-                    if (byPolicy ? own[i].ImprovedPolicy > own[best].ImprovedPolicy : own[i].Visits > own[best].Visits) best = i;
-                }
-                result.BestAction = own[best].Action;
-            }
+            if (own.Count > 0) result.BestAction = own[ChooseFinal(own, policies.Count > 1, result.UsedGumbel)].Action;
             // 想定進行は、最善手を最も多く読んだスレッドのものを使う
             var eq = EqualityComparer<TAction>.Default;
             int pvFrom = 0, pvVisits = -1;
@@ -127,6 +130,77 @@ namespace GameMind
             return result;
         }
 
+        /// <summary>
+        /// 統合した統計から最終手を選ぶ（<see cref="Mcts{TState,TAction,TRules,TEval}"/> の選び方に揃える）：
+        /// 証明済みの勝ち → 同時手番の平均方策 → Gumbel の改善方策 → 温度 → LCB / 最多訪問（負けと証明された手を避ける）→ 意図的なミス。
+        /// </summary>
+        private int ChooseFinal(IReadOnlyList<ActionStats<TAction>> own, bool simultaneous, bool usedGumbel)
+        {
+            int count = own.Count;
+            var visits = new int[count];
+            for (int i = 0; i < count; i++) visits[i] = own[i].Visits;
+            int best = -1;
+            if (!simultaneous)
+            {
+                for (int i = 0; i < count && best < 0; i++)
+                {
+                    if (own[i].Proof == ProofStatus.Win) best = i;
+                }
+            }
+            bool rm = simultaneous && Config.SimultaneousSelection == SimultaneousSelection.RegretMatching;
+            if (best < 0 && rm && Config.SampleSimultaneousPolicy)
+            {
+                float r = mergeRng.NextFloat();
+                for (int i = 0; i < count && best < 0; i++)
+                {
+                    r -= own[i].ImprovedPolicy;
+                    if (r < 0f) best = i;
+                }
+                if (best < 0) best = count - 1;
+            }
+            if (best < 0 && (rm || (usedGumbel && !simultaneous)))
+            {
+                best = 0;
+                for (int i = 1; i < count; i++)
+                {
+                    if (own[i].ImprovedPolicy > own[best].ImprovedPolicy) best = i;
+                }
+            }
+            if (best < 0 && Config.FinalTemperature > 0f) best = FinalSelection.SampleByVisits(visits, 0, count, Config.FinalTemperature, mergeRng);
+            if (best < 0) best = ChooseByVisitsOrLcb(own, visits);
+            if (Config.MistakeRate > 0f && count > 1 && mergeRng.NextFloat() < Config.MistakeRate)
+                best = FinalSelection.Mistake(visits, 0, count, best, mergeRng);
+            return best;
+        }
+
+        private int ChooseByVisitsOrLcb(IReadOnlyList<ActionStats<TAction>> own, int[] visits)
+        {
+            int count = own.Count;
+            int best = -1;
+            for (int i = 0; i < count; i++)
+            {
+                if (own[i].Proof == ProofStatus.Loss) continue;
+                if (best < 0 || visits[i] > visits[best]) best = i;
+            }
+            if (best < 0) best = 0; // すべて負けと証明済み
+            if (Config.FinalSelection != FinalActionSelection.Lcb) return best;
+            int minVisits = Math.Max(2, (int)Math.Ceiling(Config.LcbMinVisitFraction * visits[best]));
+            int lcbBest = best;
+            float lcbBestValue = float.NegativeInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                var a = own[i];
+                if (visits[i] < minVisits || a.Proof == ProofStatus.Loss || float.IsNaN(a.ValueStdError)) continue;
+                float lcb = a.MeanValue - Config.LcbZ * a.ValueStdError;
+                if (lcb > lcbBestValue)
+                {
+                    lcbBestValue = lcb;
+                    lcbBest = i;
+                }
+            }
+            return lcbBest;
+        }
+
         private List<ActionStats<TAction>> MergeSeat(int seat)
         {
             var index = new Dictionary<TAction, int>();
@@ -136,6 +210,7 @@ namespace GameMind
             var valueSq = new List<double>();
             var prior = new List<double>();
             var policy = new List<double>();
+            var proof = new List<ProofStatus>();
             int contributors = 0;
             for (int i = 0; i < partial.Length; i++)
             {
@@ -158,7 +233,10 @@ namespace GameMind
                         valueSq.Add(0);
                         prior.Add(0);
                         policy.Add(0);
+                        proof.Add(ProofStatus.Unknown);
                     }
+                    // 証明は厳密なので、どれか 1 つのスレッドで証明されていれば使う（勝ちを最優先）
+                    if (a.Proof == ProofStatus.Win || (a.Proof != ProofStatus.Unknown && proof[k] == ProofStatus.Unknown)) proof[k] = a.Proof;
                     visits[k] += a.Visits;
                     valueSum[k] += (double)a.MeanValue * a.Visits;
                     // 2 乗の和を標準誤差から戻す（Σx² = (n−1)·n·SE² + n·mean²）。求められていなければ NaN が伝わる
@@ -174,7 +252,7 @@ namespace GameMind
             for (int k = 0; k < actions.Count; k++)
             {
                 list.Add(new ActionStats<TAction>(actions[k], visits[k], visits[k] > 0 ? (float)(valueSum[k] / visits[k]) : 0f,
-                    (float)(prior[k] / contributors), (float)(policy[k] / contributors), ProofStatus.Unknown,
+                    (float)(prior[k] / contributors), (float)(policy[k] / contributors), proof[k],
                     double.IsNaN(valueSq[k]) ? float.NaN : ActionStats<TAction>.StdError(valueSum[k], valueSq[k], visits[k])));
             }
             list.Sort((a, b) =>

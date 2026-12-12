@@ -57,8 +57,22 @@ namespace GameMind.Neural
         /// <inheritdoc/>
         public int MaxBatchSize { get; }
 
-        /// <summary>方策の温度（1 なら確率そのまま。大きいほど平らになる）。</summary>
-        public float PolicyTemperature { get; set; } = 1f;
+        /// <summary>
+        /// 方策の温度（1 なら確率そのまま。大きいほど平らになり、小さいほど尖る）。正の有限値であること
+        /// （0 は 1/0 で事前確率が NaN になり、探索が黙って一様分布に戻ってしまうので拒む）。
+        /// </summary>
+        public float PolicyTemperature
+        {
+            get => policyTemperature;
+            set
+            {
+                if (!(value > 0f) || float.IsInfinity(value))
+                    throw new ArgumentOutOfRangeException(nameof(value), value, "PolicyTemperature must be a positive finite number.");
+                policyTemperature = value;
+            }
+        }
+
+        private float policyTemperature = 1f;
 
         /// <inheritdoc/>
         public void Evaluate(TState state, EvaluationContext<TAction> context, IRng rng)

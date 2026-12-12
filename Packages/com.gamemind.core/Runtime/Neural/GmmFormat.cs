@@ -322,7 +322,16 @@ namespace GameMind.Neural
             {
                 var r = new BinaryReader(new MemoryStream(data, 6, data.Length - 10, false), Encoding.UTF8);
                 var header = JsonValue.Parse(ReadString(r));
+                if (header.Kind != JsonKind.Object || header["config"] == null || header["fingerprint"] == null)
+                    throw new ModelFormatException("invalid model header: 'config' and 'fingerprint' are required");
                 var config = NetworkConfig.FromJson(header["config"]);
+                // 構成の大きさをファイルの残りと照らしてから作る（各ブロックは幅×幅、残差 MLP は幅×min(幅, 中間幅) 以上の重みを持ち、
+                // 1 要素は最小でも 1 バイト）。不正なヘッダーで巨大なネットを確保させないため
+                long width = Math.Max(0, config.Width);
+                long perBlock = config.Kind == NetworkKind.ResMlp ? width * Math.Min(width, Math.Max(0, config.EffectiveHidden)) : width * width;
+                long minParams = perBlock * Math.Max(0, config.Blocks);
+                if (minParams > Remaining(r))
+                    throw new ModelFormatException("the network config needs at least " + minParams + " parameters but the file holds only " + Remaining(r) + " bytes");
                 var fp = header["fingerprint"];
                 var fingerprint = new ModelFingerprint(NetworkConfig.ShapeFromJson(fp["input"]), fp.GetInt("policySize", 0),
                     fp.GetInt("playerCount", 0), fp.GetString("schemaVersion", ""));
@@ -362,7 +371,7 @@ namespace GameMind.Neural
                 foreach (var p in expected) if (!seen.Contains(p.Name)) problems.Add("missing parameter '" + p.Name + "'");
                 if (problems.Count > 0) throw new ModelFormatException("model parameters do not match the network config: " + string.Join("; ", problems));
 
-                int sampleCount = r.ReadInt32();
+                int sampleCount = ReadCount(r, 4, "validation sample count");
                 var samples = new List<ValidationSample>(sampleCount);
                 for (int s = 0; s < sampleCount; s++)
                 {
@@ -370,7 +379,7 @@ namespace GameMind.Neural
                     var input = ReadFloats(r);
                     var pol = ReadFloats(r);
                     var val = ReadFloats(r);
-                    int auxCount = r.ReadInt32();
+                    int auxCount = ReadCount(r, 4, "auxiliary output count");
                     var aux = new float[auxCount][];
                     for (int a = 0; a < auxCount; a++) aux[a] = ReadFloats(r);
                     samples.Add(new ValidationSample(input, tokens, pol, val, aux));
@@ -389,6 +398,25 @@ namespace GameMind.Neural
             {
                 throw new ModelFormatException("invalid model: " + e.Message);
             }
+            catch (InvalidOperationException e)
+            {
+                throw new ModelFormatException("invalid model header: " + e.Message);
+            }
+            catch (OverflowException e)
+            {
+                throw new ModelFormatException("invalid model: " + e.Message);
+            }
+        }
+
+        /// <summary>ストリームの残りのバイト数。</summary>
+        private static long Remaining(BinaryReader r) => r.BaseStream.Length - r.BaseStream.Position;
+
+        /// <summary>件数を読み、0 以上で、各要素が最低 minBytes バイトとして残りに収まることを確かめる。</summary>
+        private static int ReadCount(BinaryReader r, int minBytes, string what)
+        {
+            int n = r.ReadInt32();
+            if (n < 0 || (long)n * minBytes > Remaining(r)) throw new ModelFormatException("invalid " + what + " " + n);
+            return n;
         }
 
         private static List<ValidationSample> MakeSamples(Network net, GmmSaveOptions options)
@@ -510,6 +538,9 @@ namespace GameMind.Neural
         {
             if (rows < 1 || cols < 1 || (long)rows * cols > int.MaxValue) throw new ModelFormatException("invalid parameter shape " + rows + "x" + cols);
             int len = rows * cols;
+            // 確保する前に、要素がファイルの残りに収まるかを確かめる（不正なファイルで巨大な配列を確保させない）
+            long need = stor == WeightPrecision.Fp32 ? 4L * len : stor == WeightPrecision.Fp16 ? 2L * len : stor == WeightPrecision.Int8 ? len + 4L * cols : 0L;
+            if (need > Remaining(r)) throw new EndOfStreamException();
             var v = new float[len];
             switch (stor)
             {
@@ -539,7 +570,7 @@ namespace GameMind.Neural
         private static float[] ReadFloats(BinaryReader r)
         {
             int n = r.ReadInt32();
-            if (n < 0 || n > (1 << 26)) throw new ModelFormatException("invalid array length " + n);
+            if (n < 0 || n > (1 << 26) || 4L * n > Remaining(r)) throw new ModelFormatException("invalid array length " + n);
             var a = new float[n];
             for (int i = 0; i < n; i++) a[i] = r.ReadSingle();
             return a;

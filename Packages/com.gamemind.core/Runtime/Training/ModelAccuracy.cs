@@ -127,7 +127,7 @@ namespace GameMind.Training
     public static class ModelAccuracy
     {
         /// <summary>
-        /// 対局の列 games（<see cref="GmrFormat.ReadAll"/> で読んだもの）でネット net の精度を測る。
+        /// 対局の列 games（<see cref="GmrFormat.ReadAll(string, out GmrHeader)"/> で読んだもの）でネット net の精度を測る。
         /// 方策の教師は記録された方策（あれば）か選んだ手、価値の教師はその手を選んだプレイヤーの最終結果。
         /// </summary>
         public static ModelAccuracyReport Evaluate(Network net, GmrHeader header, IReadOnlyList<GmrGame> games)

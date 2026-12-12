@@ -18,6 +18,7 @@ namespace GameMind
     /// <para>
     /// 対象：各局面で 1 人だけが行動するゲーム（ターン制。Open-Loop の乱数と Determinization は可）。
     /// 同時手番のゲームや、Gumbel・Solver・グラフ探索などの機能が必要なら <see cref="RootParallelMcts{TState,TAction,TRules,TEval}"/> を使う。
+    /// 効かない設定は <see cref="IgnoredSettings"/> で分かる。
     /// スレッドの実行順に依存するため、結果はシードを固定しても完全には再現しない。
     /// </para>
     /// </summary>
@@ -86,6 +87,7 @@ namespace GameMind
             edgeValueSum = new float[edgeCapacity];
             edgeInFlight = new int[edgeCapacity];
             edgeChild = new int[edgeCapacity];
+            IgnoredSettings = FindIgnoredSettings(Config);
             workers = new Worker[evaluators.Length];
             for (int i = 0; i < workers.Length; i++)
             {
@@ -95,6 +97,32 @@ namespace GameMind
         }
 
         public SearchConfig Config { get; }
+
+        /// <summary>
+        /// 設定のうち、ツリー並列では効かないもの（構築時の設定で判定）。空でなければ、単一スレッドの <see cref="Mcts{TState,TAction,TRules,TEval}"/> や
+        /// <see cref="RootParallelMcts{TState,TAction,TRules,TEval}"/> とは結果の性質が変わる。設定を共有するときの確認用。
+        /// </summary>
+        public IReadOnlyList<string> IgnoredSettings { get; }
+
+        private static IReadOnlyList<string> FindIgnoredSettings(SearchConfig c)
+        {
+            var list = new List<string>();
+            if (c.UseGumbel) list.Add(nameof(SearchConfig.UseGumbel));
+            if (c.UseSolver) list.Add(nameof(SearchConfig.UseSolver));
+            if (c.UseGraph) list.Add(nameof(SearchConfig.UseGraph));
+            if (c.UseChanceNodes) list.Add(nameof(SearchConfig.UseChanceNodes));
+            if (c.DirichletFraction > 0f) list.Add(nameof(SearchConfig.DirichletFraction));
+            if (c.ProgressiveWidening) list.Add(nameof(SearchConfig.ProgressiveWidening));
+            if (c.NormalizeValues) list.Add(nameof(SearchConfig.NormalizeValues));
+            if (c.CPuctFactor > 0f) list.Add(nameof(SearchConfig.CPuctFactor));
+            if (c.ForcedPlayoutsK > 0f) list.Add(nameof(SearchConfig.ForcedPlayoutsK));
+            if (c.SampledActions > 0) list.Add(nameof(SearchConfig.SampledActions));
+            if (c.ReuseTree) list.Add(nameof(SearchConfig.ReuseTree));
+            if (c.FinalSelection != FinalActionSelection.MostVisits) list.Add(nameof(SearchConfig.FinalSelection));
+            if (c.FinalTemperature > 0f) list.Add(nameof(SearchConfig.FinalTemperature));
+            if (c.MistakeRate > 0f) list.Add(nameof(SearchConfig.MistakeRate));
+            return list;
+        }
 
         /// <summary>直前の探索でノードか辺のプールが尽きたか（尽きた後の葉は展開されず評価だけになる）。</summary>
         public bool PoolExhausted => nodeCount > nodeCapacity || edgeCount > edgeCapacity;
@@ -150,14 +178,19 @@ namespace GameMind
             return n;
         }
 
+        /// <summary>
+        /// float の加算をロックなしで行う。成否は値ではなくビット列で判定する
+        /// （float の != では NaN != NaN が常に真になり、値が NaN になった後に交換が成功してもループを抜けられない）。
+        /// </summary>
         private static void AtomicAdd(ref float target, float value)
         {
-            float initial, computed;
-            do
+            float initial = Volatile.Read(ref target);
+            while (true)
             {
-                initial = Volatile.Read(ref target);
-                computed = initial + value;
-            } while (Interlocked.CompareExchange(ref target, computed, initial) != initial);
+                float seen = Interlocked.CompareExchange(ref target, initial + value, initial);
+                if (BitConverter.SingleToInt32Bits(seen) == BitConverter.SingleToInt32Bits(initial)) return;
+                initial = seen;
+            }
         }
 
         private SearchResult<TAction> BuildResult(int sims)
