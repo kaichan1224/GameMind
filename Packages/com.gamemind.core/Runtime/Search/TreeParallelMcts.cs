@@ -150,14 +150,19 @@ namespace GameMind
             return n;
         }
 
+        /// <summary>
+        /// float の加算をロックなしで行う。成否は値ではなくビット列で判定する
+        /// （float の != では NaN != NaN が常に真になり、値が NaN になった後に交換が成功してもループを抜けられない）。
+        /// </summary>
         private static void AtomicAdd(ref float target, float value)
         {
-            float initial, computed;
-            do
+            float initial = Volatile.Read(ref target);
+            while (true)
             {
-                initial = Volatile.Read(ref target);
-                computed = initial + value;
-            } while (Interlocked.CompareExchange(ref target, computed, initial) != initial);
+                float seen = Interlocked.CompareExchange(ref target, initial + value, initial);
+                if (BitConverter.SingleToInt32Bits(seen) == BitConverter.SingleToInt32Bits(initial)) return;
+                initial = seen;
+            }
         }
 
         private SearchResult<TAction> BuildResult(int sims)

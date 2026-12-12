@@ -222,6 +222,29 @@ namespace GameMind.Tests.Search
             Assert.True(tree.PoolExhausted);
         }
 
+        /// <summary>価値に NaN を返す評価器（発散したネットの代わり）。</summary>
+        private sealed class NanEvaluator : IEvaluator<TicTacToeState, int>
+        {
+            public void Evaluate(TicTacToeState state, EvaluationContext<int> context, IRng rng)
+            {
+                context.PriorsWritten = false;
+                for (int i = 0; i < context.Values.Length; i++) context.Values[i] = float.NaN;
+            }
+        }
+
+        [Fact]
+        public void TreeParallelFinishesWhenValuesBecomeNaN()
+        {
+            // 以前は値の和が NaN になると、float の CAS ループ（NaN != NaN）が抜けられず探索が戻らなかった
+            var rules = new TicTacToeRules();
+            var tree = new TreeParallelMcts<TicTacToeState, int, TicTacToeRules, NanEvaluator>(rules,
+                Enumerable.Range(0, 4).Select(_ => new NanEvaluator()).ToArray(),
+                new SearchConfig { Budget = SearchBudget.Simulations(2000) });
+            var task = System.Threading.Tasks.Task.Run(() => tree.Search(new TicTacToeState(), 0, 1));
+            Assert.True(task.Wait(TimeSpan.FromSeconds(30)), "tree-parallel search did not finish with NaN values");
+            Assert.Equal(2000, task.Result.Simulations);
+        }
+
         [Fact]
         public void RootParallelMergesAndIsDeterministic()
         {

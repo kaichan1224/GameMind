@@ -457,12 +457,24 @@ namespace GameMind.Training
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             string tmp = path + ".tmp";
             using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
-            using (var w = new BinaryWriter(fs, Encoding.UTF8))
             {
-                WriteCheckpoint(w);
+                using (var w = new BinaryWriter(fs, Encoding.UTF8, leaveOpen: true))
+                {
+                    WriteCheckpoint(w);
+                }
+                fs.Flush(true);
             }
-            if (File.Exists(path)) File.Delete(path);
-            File.Move(tmp, path);
+            ReplaceFile(tmp, path);
+        }
+
+        /// <summary>
+        /// 書き終えた一時ファイル tmp で path を置き換える。既存のファイルは <see cref="File.Replace(string,string,string)"/> で
+        /// 1 回の操作で差し替え、「消してから移す」途中で落ちてファイルを失うことがないようにする。
+        /// </summary>
+        internal static void ReplaceFile(string tmp, string path)
+        {
+            if (File.Exists(path)) File.Replace(tmp, path, null);
+            else File.Move(tmp, path);
         }
 
         /// <summary>チェックポイントをストリームに書く。</summary>
@@ -537,7 +549,14 @@ namespace GameMind.Training
             options.Metadata = meta;
             string dir = Path.GetDirectoryName(Path.GetFullPath(path));
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.WriteAllBytes(path, GmmFormat.Save(playNet, options));
+            string tmp = path + ".tmp";
+            byte[] bytes = GmmFormat.Save(playNet, options);
+            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+            {
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(true);
+            }
+            ReplaceFile(tmp, path);
         }
 
         internal static float[][] GetWeights(Network net)

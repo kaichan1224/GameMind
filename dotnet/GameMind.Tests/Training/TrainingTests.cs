@@ -501,6 +501,64 @@ namespace GameMind.Tests.Training
             }
         }
 
+        [Fact]
+        public void SavingOverAnExistingCheckpointReplacesItAndLeavesNoTempFile()
+        {
+            var game = new TicTacToeGame();
+            var pipeline = new AlphaZeroPipeline<TicTacToeState, int>(game, ResumeConfig());
+            string dir = Path.Combine(Path.GetTempPath(), "gamemind-save-" + Guid.NewGuid().ToString("N"));
+            string ckpt = Path.Combine(dir, "run.ckpt"), model = Path.Combine(dir, "best.gmm");
+            try
+            {
+                pipeline.SaveCheckpoint(ckpt);
+                pipeline.SaveModel(model);
+                pipeline.Run(1);
+                // 2 回目は既存のファイルを置き換える経路（File.Replace）を通る
+                pipeline.SaveCheckpoint(ckpt);
+                pipeline.SaveModel(model);
+                Assert.False(File.Exists(ckpt + ".tmp"));
+                Assert.False(File.Exists(model + ".tmp"));
+                var again = AlphaZeroPipeline<TicTacToeState, int>.Resume(game, ckpt);
+                Assert.Equal(1, again.Iteration);
+                AssertSameState(pipeline, again);
+                var loaded = GmmFormat.Load(File.ReadAllBytes(model));
+                Assert.Equal("1", loaded.Metadata["iteration"]);
+            }
+            finally
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // WDL の価値教師
+        // ------------------------------------------------------------------
+
+        [Theory]
+        [InlineData(1f, 1f, 0f, 0f)]
+        [InlineData(0f, 0f, 1f, 0f)]
+        [InlineData(-1f, 0f, 0f, 1f)]
+        [InlineData(0.02f, 0.02f, 0.98f, 0f)]   // 時間切れの僅差は「ほぼ引き分け」（以前は完勝の one-hot）
+        [InlineData(-0.5f, 0f, 0.5f, 0.5f)]
+        [InlineData(3f, 1f, 0f, 0f)]            // 範囲外は丸める
+        public void WdlTargetMapsOutcomesContinuously(float z, float w, float d, float l)
+        {
+            var dst = new float[3];
+            NetworkTrainer.WdlTarget(z, 0f, 0f, dst);
+            Assert.Equal(w, dst[0], 5);
+            Assert.Equal(d, dst[1], 5);
+            Assert.Equal(l, dst[2], 5);
+        }
+
+        [Fact]
+        public void WdlTargetMixesSearchValueAndKeepsTheExpectation()
+        {
+            var dst = new float[3];
+            NetworkTrainer.WdlTarget(0.4f, -0.2f, 0.25f, dst);
+            Assert.Equal(1f, dst[0] + dst[1] + dst[2], 5);
+            Assert.Equal(0.75f * 0.4f + 0.25f * -0.2f, dst[0] - dst[2], 5); // W − L は混ぜた価値に一致する
+        }
+
         // ------------------------------------------------------------------
         // 蒸留
         // ------------------------------------------------------------------
