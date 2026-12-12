@@ -106,6 +106,16 @@ namespace GameMind.Llm
         Task<LlmResponse> CompleteAsync(LlmRequest request, CancellationToken cancellationToken = default);
     }
 
+    /// <summary>
+    /// LLM クライアントの識別子（任意の拡張）。要求に書かれていないのに応答を変える設定（既定のモデル・effort など）を
+    /// 1 つの文字列にして返す。<see cref="CachingLlmClient"/> はこれが違う記録を再生しない。
+    /// </summary>
+    public interface ILlmClientIdentity
+    {
+        /// <summary>応答を変えるクライアント側の設定をまとめた文字列（例："claude-opus-5-5|effort=low"）。</summary>
+        string CacheIdentity { get; }
+    }
+
     /// <summary>LLM の呼び出し・応答の解析の失敗。</summary>
     public sealed class LlmException : Exception
     {

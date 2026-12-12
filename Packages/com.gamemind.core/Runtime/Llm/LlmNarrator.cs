@@ -106,6 +106,7 @@ namespace GameMind.Llm
         /// <param name="extraFacts">質問に答えるために加える事実（JSON のオブジェクト、任意）。</param>
         /// <param name="fallback">LLM が失敗したときの文（null なら説明の定型文）。</param>
         /// <param name="requireChosenAction">答えに選んだ手の名前を必須にするか。</param>
+        /// <param name="cancellationToken">取り消し。</param>
         public Task<string> AnswerAsync(Explanation<TAction> explanation, string question, JsonValue extraFacts = null, string fallback = null,
             bool requireChosenAction = false, CancellationToken cancellationToken = default)
         {

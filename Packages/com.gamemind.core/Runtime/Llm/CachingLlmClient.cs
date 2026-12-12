@@ -15,10 +15,16 @@ namespace GameMind.Llm
     /// <item><see cref="ReplayOnly"/> では未記録の要求を送らずに失敗させる（CI など、API キーのない環境用）。</item>
     /// </list>
     /// 途中で打ち切られた応答・断られた応答（<see cref="LlmResponse.IsIncomplete"/>）はキャッシュしない。
+    /// <para>
+    /// 中のクライアントが <see cref="ILlmClientIdentity"/> を実装していれば、記録にその識別子（既定のモデル・effort など）を残し、
+    /// 識別子が違う記録は使わずに送り直す（要求にモデルを書かずにクライアント側の設定を変えたとき、古い応答を再生しないため）。
+    /// 識別子のない記録（以前の記録、<see cref="Put"/>）と、中のクライアントがない再生専用の場合は識別子を問わない。
+    /// </para>
     /// </summary>
     public sealed class CachingLlmClient : ILlmClient
     {
         private readonly ILlmClient inner;
+        private readonly ILlmClientIdentity identity;
         private readonly object gate = new object();
         private readonly Dictionary<string, Entry> entries = new Dictionary<string, Entry>();
         private readonly Dictionary<string, Task<LlmResponse>> inFlight = new Dictionary<string, Task<LlmResponse>>();
@@ -27,6 +33,7 @@ namespace GameMind.Llm
         public CachingLlmClient(ILlmClient inner)
         {
             this.inner = inner;
+            identity = inner as ILlmClientIdentity;
             ReplayOnly = inner == null;
         }
 
@@ -49,9 +56,10 @@ namespace GameMind.Llm
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
             string key = request.ContentKey();
+            string client = identity?.CacheIdentity ?? "";
             lock (gate)
             {
-                if (entries.TryGetValue(key, out var e))
+                if (entries.TryGetValue(key, out var e) && (client.Length == 0 || e.Client.Length == 0 || e.Client == client))
                 {
                     Hits++;
                     return Task.FromResult(new LlmResponse(e.Text, e.StopReason, true));
@@ -67,7 +75,7 @@ namespace GameMind.Llm
                 Misses++;
                 // 同じ要求を待つ呼び出し元が複数いるので、送信は特定の呼び出し元の取り消しに結びつけない
                 // （先に来た呼び出し元が取り消しても、他の呼び出し元の応答は届き、記録もされる）
-                var task = SendAsync(key, request);
+                var task = SendAsync(key, client, request);
                 if (!task.IsCompleted) inFlight[key] = task;
                 return WithCancellation(task, cancellationToken);
             }
@@ -91,14 +99,14 @@ namespace GameMind.Llm
             return await task.ConfigureAwait(false);
         }
 
-        private async Task<LlmResponse> SendAsync(string key, LlmRequest request)
+        private async Task<LlmResponse> SendAsync(string key, string client, LlmRequest request)
         {
             try
             {
                 var r = await inner.CompleteAsync(request, CancellationToken.None).ConfigureAwait(false);
                 if (!r.IsIncomplete)
                 {
-                    lock (gate) entries[key] = new Entry(request.Purpose, r.Text, r.StopReason);
+                    lock (gate) entries[key] = new Entry(request.Purpose, r.Text, r.StopReason, client);
                 }
                 return r;
             }
@@ -111,7 +119,7 @@ namespace GameMind.Llm
         /// <summary>応答を直接登録する（テストや、手で用意した応答を使うとき）。</summary>
         public void Put(LlmRequest request, string text)
         {
-            lock (gate) entries[request.ContentKey()] = new Entry(request.Purpose, text, "end_turn");
+            lock (gate) entries[request.ContentKey()] = new Entry(request.Purpose, text, "end_turn", "");
         }
 
         /// <summary>記録を JSON Lines（1 行 1 応答、キーの順）で書き出す。</summary>
@@ -124,6 +132,7 @@ namespace GameMind.Llm
             foreach (var kv in list)
             {
                 var o = JsonValue.NewObject().Set("key", kv.Key).Set("purpose", kv.Value.Purpose ?? "").Set("stop", kv.Value.StopReason ?? "").Set("text", kv.Value.Text);
+                if (kv.Value.Client.Length > 0) o.Set("client", kv.Value.Client);
                 writer.WriteLine(o.ToString());
             }
         }
@@ -138,7 +147,7 @@ namespace GameMind.Llm
             {
                 if (line.Trim().Length == 0) continue;
                 var o = JsonValue.Parse(line);
-                var e = new Entry(o.GetString("purpose", ""), o.GetString("text", ""), o.GetString("stop", "end_turn"));
+                var e = new Entry(o.GetString("purpose", ""), o.GetString("text", ""), o.GetString("stop", "end_turn"), o.GetString("client", ""));
                 lock (gate) entries[o.GetString("key", "")] = e;
                 n++;
             }
@@ -147,16 +156,18 @@ namespace GameMind.Llm
 
         private readonly struct Entry
         {
-            public Entry(string purpose, string text, string stopReason)
+            public Entry(string purpose, string text, string stopReason, string client)
             {
                 Purpose = purpose;
                 Text = text;
                 StopReason = stopReason;
+                Client = client ?? "";
             }
 
             public string Purpose { get; }
             public string Text { get; }
             public string StopReason { get; }
+            public string Client { get; }
         }
     }
 }

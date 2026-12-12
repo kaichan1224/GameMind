@@ -30,7 +30,7 @@ namespace GameMind.Llm
         /// 文章を照合する。
         /// </summary>
         /// <param name="text">LLM の出力。</param>
-        /// <param name="facts">LLM に渡した事実（<see cref="LlmNarrator{TAction}.BuildFacts"/> の JSON）。</param>
+        /// <param name="facts">LLM に渡した事実（<see cref="LlmNarrator{TAction}.BuildFacts(GameMind.Explainability.Explanation{TAction}, GameMind.Explainability.CounterfactualReport{TAction})"/> の JSON）。</param>
         /// <param name="context">ほかに LLM に渡した文章（ゲームの説明・局面の補足など）。ここに出てくる数値も許す。</param>
         public NarrationCheck Verify(string text, JsonValue facts, params string[] context)
         {

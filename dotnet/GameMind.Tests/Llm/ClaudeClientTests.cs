@@ -48,6 +48,19 @@ namespace GameMind.Tests.Llm
         }
 
         [Fact]
+        public void CacheIdentityChangesWithModelAndEffort()
+        {
+            var (client, _) = Create("x");
+            string a = client.CacheIdentity;
+            Assert.StartsWith(ClaudeLlmClient.DefaultModel + "|effort=", a);
+            Assert.DoesNotContain("Anthropic.", a); // effort は型名ではなく値で入る
+            client.Effort = Anthropic.Models.Beta.Messages.Effort.High;
+            Assert.NotEqual(a, client.CacheIdentity);
+            client.Model = "another-model";
+            Assert.StartsWith("another-model|", client.CacheIdentity);
+        }
+
+        [Fact]
         public async Task SendsStructuredOutputCachedSystemAndFallback()
         {
             var (client, handler) = Create("{\"intent\":\"守る\"}");

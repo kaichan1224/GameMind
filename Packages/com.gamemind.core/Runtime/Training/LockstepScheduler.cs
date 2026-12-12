@@ -123,6 +123,24 @@ namespace GameMind.Training
             }
         }
 
+        /// <summary>
+        /// worker がしばらくまとめた推論を使わない（バッチ非対応の評価器で探索する）ことを伝える。戻るまで、他のワーカーは
+        /// この worker の提出を待たずに推論する。<see cref="Resume"/> と対で呼ぶ。
+        /// （以前は非対応の評価器で考えているワーカーがいる間、全ワーカーが止まっていた）
+        /// </summary>
+        public void Suspend(int worker)
+        {
+            if ((uint)worker >= (uint)Workers) throw new ArgumentOutOfRangeException(nameof(worker));
+            Leave();
+        }
+
+        /// <summary><see cref="Suspend"/> した worker が、まとめた推論に戻る。</summary>
+        public void Resume(int worker)
+        {
+            if ((uint)worker >= (uint)Workers) throw new ArgumentOutOfRangeException(nameof(worker));
+            lock (gate) active++;
+        }
+
         private void Leave()
         {
             lock (gate)

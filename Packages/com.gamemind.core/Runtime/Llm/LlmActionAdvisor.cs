@@ -427,9 +427,10 @@ namespace GameMind.Llm
     /// ルールのデコレータ：<see cref="LlmAdviceStore{TState,TAction}"/> にある助言の手（LLM の提案を含む）を、
     /// <see cref="IActionSampler{TState,TAction}"/> の候補の先頭に加える。残りは元のルールのサンプラー（なければ合法手）で埋める。
     /// 連続値の行動で LLM に具体的な値（「仰角 38°、強さ 0.7」など）を提案させるときに使う。
-    /// <para>元のルールの <see cref="IGameRules{TState,TAction}"/> だけを中継する（<see cref="ISolverHints{TState,TAction}"/> などの拡張は引き継がない）。</para>
+    /// <para>元のルールの拡張（<see cref="IStateHasher{TState}"/>・<see cref="IChanceOutcomes{TState,TAction}"/>・<see cref="ISolverHints{TState,TAction}"/> など）は
+    /// <see cref="IRuleExtensionSource"/> を通して探索にそのまま見せる。</para>
     /// </summary>
-    public sealed class AdvisedRules<TState, TAction> : IGameRules<TState, TAction>, IActionSampler<TState, TAction>
+    public sealed class AdvisedRules<TState, TAction> : IGameRules<TState, TAction>, IActionSampler<TState, TAction>, IRuleExtensionSource
     {
         private readonly IGameRules<TState, TAction> inner;
         private readonly IActionSampler<TState, TAction> innerSampler;
@@ -442,6 +443,9 @@ namespace GameMind.Llm
             this.store = store ?? throw new ArgumentNullException(nameof(store));
             innerSampler = inner as IActionSampler<TState, TAction>;
         }
+
+        /// <summary>中のルール（拡張インターフェースの探し先）。</summary>
+        public object ExtensionSource => inner;
 
         /// <summary>候補のうち、助言の手に使う割合の上限（0〜1）。</summary>
         public float MaxAdvisedFraction { get; set; } = 0.5f;

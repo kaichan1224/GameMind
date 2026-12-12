@@ -97,6 +97,10 @@ namespace GameMind.Training
             if (policySize < 1) throw new ArgumentOutOfRangeException(nameof(policySize));
             if (playerCount < 1) throw new ArgumentOutOfRangeException(nameof(playerCount));
             if (auxSize < 0) throw new ArgumentOutOfRangeException(nameof(auxSize));
+            // サンプルの位置は int（slot × 長さ）で計算するので、配列 1 本の要素数が int に収まること
+            long largest = Math.Max(Math.Max(inputSize, policySize), Math.Max(auxSize, playerCount));
+            if ((long)capacity * largest > int.MaxValue)
+                throw new ArgumentOutOfRangeException(nameof(capacity), "capacity × sample size exceeds 2^31 elements; reduce the capacity");
             Capacity = capacity;
             InputSize = inputSize;
             PolicySize = policySize;
@@ -269,7 +273,9 @@ namespace GameMind.Training
             {
                 ReadFloats(r, InputSpan(s));
                 ReadFloats(r, PolicySpan(s));
-                r.ReadBytes(PolicySize).CopyTo(MaskSpan(s));
+                var maskBytes = r.ReadBytes(PolicySize);
+                if (maskBytes.Length != PolicySize) throw new EndOfStreamException("replay buffer checkpoint is truncated");
+                maskBytes.CopyTo(MaskSpan(s));
                 ReadFloats(r, ZSpan(s));
                 ReadFloats(r, QSpan(s));
                 if (AuxSize > 0) ReadFloats(r, AuxSpan(s));

@@ -19,7 +19,7 @@ namespace GameMind.Claude
     /// <item>安全上の理由で断られた要求は、サーバー側のフォールバック（server-side-fallback、"default"）で別のモデルが答える。</item>
     /// </list>
     /// </summary>
-    public sealed class ClaudeLlmClient : ILlmClient
+    public sealed class ClaudeLlmClient : ILlmClient, ILlmClientIdentity
     {
         /// <summary>既定のモデル。</summary>
         public const string DefaultModel = "claude-opus-5-5";
@@ -45,6 +45,12 @@ namespace GameMind.Claude
 
         /// <summary>安全上の理由で断られたとき、サーバー側で別のモデルに答えさせる（既定は有効）。</summary>
         public bool UseServerSideFallback { get; set; } = true;
+
+        /// <summary>
+        /// 記録の識別子：既定のモデル・effort・フォールバックの有無（<see cref="CachingLlmClient"/> が、
+        /// 設定を変えた後に古い応答を再生しないために使う）。
+        /// </summary>
+        public string CacheIdentity => Model + "|effort=" + Effort + "|fallback=" + (UseServerSideFallback ? "on" : "off");
 
         public async Task<LlmResponse> CompleteAsync(LlmRequest request, CancellationToken cancellationToken = default)
         {
