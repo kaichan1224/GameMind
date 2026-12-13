@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using GameMind.Gpu;
 using GameMind.Neural;
 using GameMind.Samples.Training;
 using GameMind.Training;
@@ -41,6 +42,7 @@ namespace GameMind.Cli
             new ExportCommand(),
             new VerifyCommand(),
             new ExplainCommand(),
+            new DeviceCommand(),
         };
 
         private static int Main(string[] argv) => Run(argv);
@@ -77,14 +79,32 @@ namespace GameMind.Cli
                 Console.WriteLine(cmd.Usage);
                 return 0;
             }
+            GpuScope gpu = null;
             try
             {
+                // --device：このコマンドの大きな行列積を GPU で計算する（device コマンドは自分で読む）
+                if (cmd.Name != "device" && args.Has("device"))
+                {
+                    try
+                    {
+                        gpu = GpuDevices.Use(args.Get("device"));
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        throw new CliException(e.Message);
+                    }
+                    if (gpu.Accelerator != null) Console.Error.WriteLine("device: " + gpu.Accelerator.Name);
+                }
                 return cmd.Run(args);
             }
             catch (CliException e)
             {
                 Console.Error.WriteLine("error: " + e.Message);
                 return 2;
+            }
+            finally
+            {
+                gpu?.Dispose();
             }
         }
 
@@ -96,6 +116,7 @@ namespace GameMind.Cli
             Console.WriteLine();
             Console.WriteLine("ゲームの指定: --rules <サンプル名 | ロジック DLL のパス> [--game <定義の名前>] [--settings <JSON ファイル | JSON 文字列>]");
             Console.WriteLine("  サンプル名: " + string.Join(", ", SampleGames.Names));
+            Console.WriteLine("GPU: --device <auto | metal | cuda>（どのコマンドにも付けられる。gamemind device で確かめる）");
         }
     }
 

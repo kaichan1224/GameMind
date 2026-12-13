@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>モデルの調整 — GameMind</title>
+<meta name="description" content="GameMind でモデルの大きさを決め、学習を見守り、最良のモデルを選んで書き出すまでの道具（network・progress・dashboard・models・accuracy・device）の使い方。">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<nav class="site-nav" aria-label="サイト内">
+  <div class="inner">
+    <a class="brand" href="index.html"><img src="assets/logo.svg" alt="">GameMind</a>
+    <ul>
+      <li><a href="index.html">解説</a></li>
+      <li><a href="play.html">ブラウザで遊ぶ</a></li>
+      <li><a href="tools.html">使い方</a></li>
+      <li><a href="tune.html" aria-current="page">モデルの調整</a></li>
+      <li><a href="papers.html">論文サーベイ</a></li>
+      <li><a href="todo.html">課題</a></li>
+      <li><a href="https://github.com/kaichan1224/GameMind">GitHub ↗</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main class="narrow">
+  <h1>モデルの調整</h1>
+  <p class="lead">モデルの調整は、CLI <code>gamemind</code> の 6 つのコマンドで行います。<b>network</b> で大きさを決め、<b>train</b> で学習し、<b>progress</b> と <b>dashboard</b> で経過を見て、<b>models</b> で最良を選び、<b>accuracy</b> で精度を測ります。GPU を使うときは <b>device</b> で確かめ、どのコマンドにも <code>--device</code> を付けます。</p>
+  <p><a class="btn primary" href="samples/dashboard-gomoku15.html">ダッシュボードの実例を開く</a> <span class="muted small">五目並べ 15 路を 80 反復学習したときのもの</span></p>
+
+  <nav class="toc" aria-label="このページの目次">
+    <b>このページの内容</b>
+    <ol>
+      <li><a href="#flow">調整の流れ</a></li>
+      <li><a href="#example">例：五目並べ 15 路</a></li>
+      <li><a href="#dashboard">ダッシュボードの見方</a></li>
+      <li><a href="#knobs">何を変えるか</a></li>
+      <li><a href="#gpu">GPU で学習する</a></li>
+      <li><a href="#commands">コマンドのオプション</a>：network · progress · dashboard · models · accuracy · device</li>
+    </ol>
+  </nav>
+
+  <h2 id="flow">調整の流れ</h2>
+  <ol class="steps">
+    <li><b>大きさを決める</b>：<code>gamemind network --rules gomoku --compare</code> で tiny〜large のパラメータ数と推論時間を並べます。自己対戦の時間のほとんどは推論なので、ネットを 2 倍重くすると同じ時間で集まる局面は半分になります。迷ったらゲームの既定か small から始めます。</li>
+    <li><b>検証用の対局を作る</b>：<code>gamemind record</code> で強い探索どうしの対局を作っておくと、学習の途中で「手の一致率」と「勝率予測の正直さ」を測れます。</li>
+    <li><b>学習を回す</b>：<code>gamemind train</code> に <code>--snapshot-every</code>（途中のモデルを残す）・<code>--eval-every</code>（純 MCTS と対戦）・<code>--validation</code>（検証用の対局）を付けます。止めても同じコマンドで続きから再開します。</li>
+    <li><b>途中を見る</b>：<code>gamemind progress runs/g15-sp --watch 30</code> で残り時間を、<code>gamemind dashboard --run runs/g15-sp --watch 60</code> でグラフを見ます。ダッシュボードはブラウザで開く 1 枚の HTML で、自動で再読み込みします。</li>
+    <li><b>最良を選ぶ</b>：<code>gamemind models --run runs/g15-sp --promote best</code> が、純 MCTS との対戦成績が最も良いスナップショットを <code>best.gmm</code> にします（同点なら勝率予測の誤差が小さい方）。</li>
+    <li><b>比べて書き出す</b>：<code>arena</code> で前のモデルと対戦させ、必要なら <code>distill</code> で小さくし、<code>export --precision fp16</code> で Unity 用の <code>.gmm</code> にします（<a href="tools.html#export">使い方</a>）。</li>
+  </ol>
+
+  <h2 id="example">例：五目並べ 15 路</h2>
+  <p>実例のダッシュボードを作ったときの手順です。教師の対局で模倣学習してから、自己対戦で伸ばしました。</p>
+<pre>S='{"boardSize":15,"channels":48,"blocks":6,"baseline":"heuristic"}'
+<span class="c"># 検証用と教師用の対局（評価関数つき MCTS 800 回どうし）</span>
+gamemind record   --rules gomoku --settings "$S" --a mcts --b mcts --games 300  --sims 800 --seed 1    --out runs/g15/validation.gmr
+gamemind record   --rules gomoku --settings "$S" --a mcts --b mcts --games 3000 --sims 800 --seed 2026 --out runs/g15/teacher.gmr
+<span class="c"># 模倣学習 → 自己対戦学習</span>
+gamemind offline  --rules gomoku --settings "$S" --logs runs/g15/teacher.gmr --mode bc --epochs 4 --out runs/g15/il.gmm
+gamemind train    --rules gomoku --settings "$S" --config configs/gomoku15.json --init runs/g15/il.gmm --out runs/g15-sp \
+                  --minutes 150 --eval-every 4 --eval-games 20 --eval-sims 200 --snapshot-every 4 --validation runs/g15/validation.gmr
+<span class="c"># 最良を選んで、ダッシュボードにまとめる</span>
+gamemind models   --run runs/g15-sp --promote best
+gamemind dashboard --run runs/g15-sp</pre>
+  <p><code>configs/gomoku15.json</code> は <a href="https://github.com/kaichan1224/GameMind/tree/main/dotnet/GameMind.Cli/configs">リポジトリの dotnet/GameMind.Cli/configs</a> にあります。設定ファイルの項目は、下の「何を変えるか」で使います。</p>
+
+  <h2 id="dashboard">ダッシュボードの見方</h2>
+  <p><code>gamemind dashboard</code> は、学習のフォルダ（<code>train --out</code>）の <code>metrics.jsonl</code>・<code>models/</code>・<code>train.log</code> から 1 枚の HTML を作ります。外部のライブラリを使わないので、ファイルをそのまま共有できます。</p>
+  <div class="table-wrap"><table>
+    <tr><th>欄</th><th>見るもの</th><th>こうなっていたら</th></tr>
+    <tr><td>今の進み具合</td><td>反復数・経過時間・残り時間の見込み</td><td>終わりが遅すぎるなら、<code>--minutes</code> で区切るか、自己対戦の探索回数を減らす</td></tr>
+    <tr><td>強さの推移</td><td>純 MCTS（同じ探索回数）との対戦の得点率。50 % が互角（<code>--eval-every</code> の反復ごと）</td><td>横ばいが続くなら、ネットを大きくするより先に、自己対戦の局面（対局数・探索回数）を増やす</td></tr>
+    <tr><td>学習の損失</td><td>方策の損失と価値の損失</td><td>上下に大きく揺れるなら学習率を下げる。下がり続けるのに強くならないなら、自己対戦の質（探索回数）を疑う</td></tr>
+    <tr><td>勝率予測の較正</td><td>「勝率 70 % と言った局面で本当に 7 割勝ったか」（<code>--validation</code> が必要）</td><td>対角線から離れているなら、価値の学習が足りない。強さとは別に、説明文の勝率の信頼性に効く</td></tr>
+    <tr><td>精度の推移と局面の区間</td><td>手の一致率（教師と同じ手を選ぶ割合）と勝敗の的中率の推移、序盤・中盤・終盤ごとの表（<code>--validation</code> が必要）</td><td>特定の区間だけ低いなら、その区間の局面が自己対戦に少ない</td></tr>
+    <tr><td>モデルの台帳</td><td>スナップショットごとの成績と、<code>best</code> に選ばれたモデル</td><td><code>models --promote</code> で、選んだ反復を best にできる</td></tr>
+    <tr><td>別に測った精度</td><td><code>accuracy --json</code> の結果（<code>--accuracy</code> で載せる）</td><td>学習前（模倣学習だけ）のモデルと並べて、自己対戦で伸びたかを見る</td></tr>
+  </table></div>
+  <p class="note">検証用の対局が教師（評価関数つき MCTS）のものなら、自己対戦で教師から離れるほど一致率は下がります。強さは対戦の成績で、勝率予測の正直さは較正で判断します。</p>
+
+  <h2 id="knobs">何を変えるか</h2>
+  <p>ネットの構成は <code>--network</code>（例：<code>{"size":"medium","blocks":8}</code>）か設定ファイルの <code>"network"</code>、学習の設定は <code>--config</code> の JSON で変えます。どちらも書いた項目だけがゲームの既定に重なります。</p>
+  <div class="table-wrap"><table>
+    <tr><th>困っていること</th><th>変えるもの</th><th>設定の項目・オプション</th></tr>
+    <tr><td>強さが伸びない</td><td>1 反復の対局数と探索回数を増やす</td><td><code>gamesPerIteration</code>、<code>selfPlay.fullSimulations</code>、<code>--games</code>、<code>--sims</code></td></tr>
+    <tr><td>損失が揺れる・発散する</td><td>学習率を下げる、勾配の上限を下げる</td><td><code>trainer.learningRate</code>、<code>trainer.gradientClip</code></td></tr>
+    <tr><td>同じ局面ばかり学ぶ</td><td>1 局面を使い回す回数を減らす、探索のノイズを増やす</td><td><code>sampleReuse</code>、<code>selfPlay.dirichletFraction</code></td></tr>
+    <tr><td>序盤の手が単調</td><td>序盤の温度を上げる</td><td><code>selfPlay.initialTemperature</code>、<code>selfPlay.temperatureHalfLife</code></td></tr>
+    <tr><td>推論が遅い（ゲームで間に合わない）</td><td>ネットを小さくする、学習後に蒸留する</td><td><code>--network tiny</code>、<code>gamemind distill</code></td></tr>
+    <tr><td>大きくしたら学習が遅すぎる</td><td>前のモデルから引き継ぐ（幅を変えずに深くする）</td><td><code>--init best.gmm</code> と <code>{"blocks":8}</code></td></tr>
+  </table></div>
+  <p>ネットの選び方の考え方は、設計書の <a href="https://github.com/kaichan1224/GameMind/blob/main/docs/design/model-architecture.md">モデルの構成</a> にまとめています。</p>
+
+  <h2 id="gpu">GPU で学習する</h2>
+  <p>追加パッケージ <code>GameMind.Gpu</code> で、学習の大きな行列積を GPU で計算できます。Mac の GPU（Metal）と NVIDIA の GPU（CUDA、GeForce GTX・RTX）に対応し、どちらも外部パッケージを使わない自前の実装です。Unity 用のランタイムは今までどおり CPU だけで動きます。</p>
+<pre><span class="c"># 使えるか・CPU と結果が合うか・どれだけ速いかを確かめる</span>
+gamemind device --bench --rules gomoku --settings '{"boardSize":15,"channels":48,"blocks":6}'
+
+<span class="c"># どのコマンドにも --device を付けられる（auto は Mac なら Metal、それ以外は CUDA）</span>
+gamemind train --rules gomoku --out runs/g15-sp --device auto</pre>
+  <ul>
+    <li><b>Mac</b>：追加で入れるものはありません。Apple Silicon・Intel のどちらの Mac でも Metal を使います。</li>
+    <li><b>NVIDIA（Windows・Linux）</b>：NVIDIA のドライバと CUDA Toolkit（実行時コンパイラ NVRTC が入っている）が必要です。GTX 900〜10 シリーズは CUDA 13 に対応していないので、CUDA 12.x を入れてください。NVRTC が見つからないときは、環境変数 <code>GAMEMIND_NVRTC</code> にファイルのパスを指定します。</li>
+  </ul>
+  <p>Apple M2 で測った一例です（計測ごとに 1〜2 割ぶれます）。</p>
+  <div class="table-wrap"><table>
+    <tr><th>計ったもの</th><th class="num">CPU</th><th class="num">GPU（Metal）</th><th class="num">速さの比</th></tr>
+    <tr><td>行列積 28800×576×64（15×15 の畳み込み 64ch、バッチ 128）</td><td class="num">19.8 ms</td><td class="num">9.3 ms</td><td class="num">2.1 倍</td></tr>
+    <tr><td>行列積 8192×128×512（Transformer の前向き層）</td><td class="num">12.9 ms</td><td class="num">4.0 ms</td><td class="num">3.2 倍</td></tr>
+    <tr><td>学習 1 ステップ（ResNet 48ch×6、バッチ 128）</td><td class="num">786 ms</td><td class="num">672 ms</td><td class="num">1.2 倍</td></tr>
+    <tr><td>行列積 1575×432×48（自己対戦の推論、バッチ 7）</td><td class="num">0.35 ms</td><td class="num">0.54 ms</td><td class="num">0.65 倍</td></tr>
+  </table></div>
+  <p>今の版で GPU に渡すのは、積和の回数が約 1.3 億以上の行列積だけです。小さい行列積（自己対戦の推論など）は転送の手間で GPU の方が遅いので、CPU のまま計算します。そのため速くなるのは学習の部分で、学習 1 ステップでも行列積以外（畳み込みの並べ替え・正規化・最適化）は CPU で計算しているため、全体では 1.2 倍程度です。</p>
+  <p class="note warm">CUDA の経路は、カーネルが Metal と同じ本体（Mac で CPU との一致を確認済み）ですが、NVIDIA の GPU での動作はまだ確かめていません。使う前に <code>gamemind device</code> を実行し、「CPU との差」が OK になることを確かめてください。</p>
+
+  <h2 id="commands">コマンドのオプション</h2>
+  <p>CLI の各コマンドの <code>Usage</code> を写したものです。ほかのコマンドは<a href="tools.html">使い方</a>にあります。</p>
+
+  <h3 id="network"><code>network</code>：ネットの構成を確かめる</h3>
+<pre>gamemind network --rules &lt;game&gt; [options]
+  --network &lt;spec&gt;          ネットの構成。ゲームの既定に重ねる。大きさの名前（tiny | small | medium | large）、
+                            JSON（例: {"size":"medium","blocks":8}）、または JSON ファイルのパス
+  --config &lt;train.json&gt;     学習の設定ファイルの "network" も重ねる（train と同じ結果になる）
+  --compare                 tiny〜large の大きさを並べて比べる（同じ種類の胴体で）
+  --bench &lt;n&gt;               推論時間の計測の回数（既定 200、0 で計らない）
+  --json &lt;path&gt;             決まった構成を JSON で書く（train の --network や設定ファイルの "network" にそのまま使える）</pre>
+
+  <h3 id="progress"><code>progress</code>：途中経過を見る</h3>
+<pre>gamemind progress &lt;progress.json | train の --out のディレクトリ&gt; [options]
+  --watch &lt;seconds&gt;   その間隔で表示し直し続ける（Ctrl+C で止める）
+train は &lt;out&gt;/progress.json に、ほかのコマンドは --progress-file &lt;path&gt; を付けたときにそこへ書く</pre>
+
+  <h3 id="dashboard-cmd"><code>dashboard</code>：経過を 1 枚の HTML にする</h3>
+<pre>gamemind dashboard --run &lt;dir&gt; [options]
+  --out &lt;path&gt;        出力先（既定 &lt;dir&gt;/dashboard.html）
+  --watch &lt;seconds&gt;   その間隔で作り直し続ける（ページも同じ間隔で再読み込みする）。Ctrl+C で止める
+  --accuracy &lt;json&gt;   gamemind accuracy --json の結果を追加で載せる（複数はカンマ区切り）</pre>
+
+  <h3 id="models"><code>models</code>：スナップショットから最良を選ぶ</h3>
+<pre>gamemind models --run &lt;dir&gt; [options]
+  --promote &lt;best | 反復番号&gt;   そのスナップショットを &lt;dir&gt;/best.gmm にコピーし、best.json に成績を書く
+最良の基準：純 MCTS との対戦成績（evalScore）、同じなら勝率予測の誤差（Brier）が小さい方</pre>
+
+  <h3 id="accuracy"><code>accuracy</code>：精度を測る</h3>
+<pre>gamemind accuracy --rules &lt;game&gt; --model &lt;model.gmm&gt; --data &lt;logs.gmr&gt; [options]
+  --json &lt;path&gt;   結果を JSON で書く（ダッシュボードに載る）
+検証用の対局は gamemind record で作れる（例：強い探索どうしの対局）</pre>
+
+  <h3 id="device"><code>device</code>：GPU を確かめる</h3>
+<pre>gamemind device [options]
+  --device auto|metal|cuda|cuda:&lt;n&gt;   調べる装置（既定 auto：Mac は Metal、それ以外は CUDA）
+  --bench                             行列積の速さを CPU と比べる
+  --rules &lt;game&gt; [--settings &lt;json&gt;]  学習 1 ステップ（順伝播＋逆伝播＋更新）の速さも CPU と比べる
+  --network &lt;spec&gt;                    そのときのネットの構成（gamemind network と同じ指定）
+  --batch &lt;n&gt;                         ミニバッチの大きさ（既定 128）
+  --steps &lt;n&gt;                         計る学習ステップ数（既定 10）
+
+ほかのコマンドに --device を付けると、そのコマンドの大きな行列積を GPU で計算する（例: gamemind train ... --device metal）。</pre>
+</main>
+
+<footer class="site-footer">
+  <div class="inner">
+    <span>GameMind · MIT License © GameMind contributors</span>
+    <a href="https://github.com/kaichan1224/GameMind/blob/main/docs/guide/README.md">導入ガイド</a>
+    <a href="https://github.com/kaichan1224/GameMind/blob/main/docs/api/README.md">API リファレンス</a>
+  </div>
+</footer>
+</body>
+</html>

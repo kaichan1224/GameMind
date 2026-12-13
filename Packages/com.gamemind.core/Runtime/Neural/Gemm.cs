@@ -39,6 +39,20 @@ namespace GameMind.Neural
         /// <summary>この積和回数（M×K×N）以上の行列積を並列化する。</summary>
         public static long ParallelThreshold { get; set; } = 1L << 20;
 
+        /// <summary>
+        /// 大きな行列積を肩代わりする計算装置（GPU など）。null なら CPU だけで計算する（既定）。
+        /// 積和の回数が <see cref="AcceleratorThreshold"/> 以上の行列積だけを渡し、装置が断ったら（false を返したら）CPU で計算する。
+        /// ランタイムは装置の実装を持たない。.NET 専用の追加パッケージ（dotnet/GameMind.Gpu）が設定する。
+        /// </summary>
+        public static IGemmAccelerator Accelerator { get; set; }
+
+        /// <summary>
+        /// この積和回数（M×K×N）以上の行列積を <see cref="Accelerator"/> に渡す。転送の手間があるので、小さい行列積
+        /// （自己対戦の推論など）は CPU の方が速い。既定は 2^27（約 1.3 億）。Apple M2 の計測では 7,500 万（15×15 の畳み込み、
+        /// バッチ 16）でも CPU の方が速く、学習のミニバッチ（バッチ 128 で約 6 億）から GPU が速くなった。
+        /// </summary>
+        public static long AcceleratorThreshold { get; set; } = 1L << 27;
+
         /// <summary>この環境で SIMD が使えるか。</summary>
         public static bool IsSimdAvailable => Vector.IsHardwareAccelerated;
 
@@ -70,6 +84,9 @@ namespace GameMind.Neural
 
         /// <summary>C[M,N] = (accumulate ? C : 0) + A[M,K] · B[K,N]。各配列は offset から行優先で詰めて置く。</summary>
         public static void MatMul(float[] a, int aOffset, float[] b, int bOffset, float[] c, int cOffset, int m, int k, int n, bool accumulate)
+            => MatMulCore(a, aOffset, b, bOffset, c, cOffset, m, k, n, accumulate, true);
+
+        private static void MatMulCore(float[] a, int aOffset, float[] b, int bOffset, float[] c, int cOffset, int m, int k, int n, bool accumulate, bool allowAccelerator)
         {
             if (m == 0 || n == 0) return;
             CheckRange(a, aOffset, (long)m * k, nameof(a));
@@ -81,8 +98,10 @@ namespace GameMind.Neural
                 return;
             }
 
-            bool simd = UseSimd;
             long work = (long)m * k * n;
+            if (allowAccelerator && TryAccelerate(a, aOffset, false, b, bOffset, false, c, cOffset, m, k, n, accumulate, work)) return;
+
+            bool simd = UseSimd;
             int threads = maxDegree;
             if (threads > 1 && work >= ParallelThreshold)
             {
@@ -97,9 +116,15 @@ namespace GameMind.Neural
         {
             if (m == 0 || n == 0) return;
             CheckRange(b, bOffset, (long)k * n, nameof(b));
+            if (k > 0)
+            {
+                CheckRange(a, aOffset, (long)m * k, nameof(a));
+                CheckRange(c, cOffset, (long)m * n, nameof(c));
+                if (TryAccelerate(a, aOffset, false, b, bOffset, true, c, cOffset, m, k, n, accumulate, (long)m * k * n)) return;
+            }
             float[] bt = Scratch(ref scratchB, k * n);
             Transpose(b, bOffset, n, k, bt, 0);
-            MatMul(a, aOffset, bt, 0, c, cOffset, m, k, n, accumulate);
+            MatMulCore(a, aOffset, bt, 0, c, cOffset, m, k, n, accumulate, false);
         }
 
         /// <summary>C[M,N] = (accumulate ? C : 0) + Aᵀ · B[K,N]。A は [K,M] で置く。</summary>
@@ -107,9 +132,15 @@ namespace GameMind.Neural
         {
             if (m == 0 || n == 0) return;
             CheckRange(a, aOffset, (long)k * m, nameof(a));
+            if (k > 0)
+            {
+                CheckRange(b, bOffset, (long)k * n, nameof(b));
+                CheckRange(c, cOffset, (long)m * n, nameof(c));
+                if (TryAccelerate(a, aOffset, true, b, bOffset, false, c, cOffset, m, k, n, accumulate, (long)m * k * n)) return;
+            }
             float[] at = Scratch(ref scratchA, k * m);
             Transpose(a, aOffset, k, m, at, 0);
-            MatMul(at, 0, b, bOffset, c, cOffset, m, k, n, accumulate);
+            MatMulCore(at, 0, b, bOffset, c, cOffset, m, k, n, accumulate, false);
         }
 
         /// <summary>src[rows,cols] を dst[cols,rows] に転置する（32×32 のブロック単位）。</summary>
@@ -129,6 +160,14 @@ namespace GameMind.Neural
                     }
                 }
             }
+        }
+
+        private static bool TryAccelerate(float[] a, int aOffset, bool transA, float[] b, int bOffset, bool transB, float[] c, int cOffset,
+            int m, int k, int n, bool accumulate, long work)
+        {
+            var accel = Accelerator;
+            if (accel == null || work < AcceleratorThreshold || scalarDepth > 0) return false;
+            return accel.TryMatMul(a, aOffset, transA, b, bOffset, transB, c, cOffset, m, k, n, accumulate);
         }
 
         private static float[] Scratch(ref float[] buffer, int size)

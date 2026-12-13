@@ -27,6 +27,7 @@
   <ItemGroup>
     <ProjectReference Include="../GameMind/GameMind.csproj" />
     <ProjectReference Include="../GameMind.Samples/GameMind.Samples.csproj" />
+    <ProjectReference Include="../GameMind.Gpu/GameMind.Gpu.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- レーン攻城戦のリプレイ表示（gamemind lanes の html オプション） -->

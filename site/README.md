@@ -7,6 +7,8 @@ https://kaichan1224.github.io/GameMind/ のソースです。静的な HTML と 
 | `index.html` | GameMind の解説（初めての人向け） |
 | `play.html` | ブラウザで遊ぶ（Unity WebGL のサンプルと、レーン攻城戦のリプレイ） |
 | `tools.html` | 使い方（CLI `gamemind` の各コマンドと Unity での手順） |
+| `tune.html` | モデルの調整（network・progress・dashboard・models・accuracy・device と GPU の使い方） |
+| `samples/dashboard-gomoku15.html` | `gamemind dashboard` の実例（五目並べ 15 路、80 反復。`runs/gomoku15-sp` から生成） |
 | `papers.html` | 論文サーベイ（コマンドバトルの AI） |
 | `todo.html` | 課題（説明可能 AI の論文を踏まえた改善の候補） |
 | `assets/site.css` | 共通のスタイル（ライト・ダーク） |
@@ -16,7 +18,7 @@ https://kaichan1224.github.io/GameMind/ のソースです。静的な HTML と 
 GitHub Pages は `gh-pages` ブランチの直下を公開します（Settings → Pages の source）。`gh-pages` には次を置きます。
 
 ```
-index.html play.html tools.html papers.html todo.html assets/   ← このフォルダ
+index.html play.html tools.html tune.html papers.html todo.html samples/ assets/   ← このフォルダ
 assets/logo.svg                                       ← docs/assets/logo.svg
 lanes/replay.html                                     ← gamemind lanes --seed 7 --html で生成
 webgl/                                                ← Unity WebGL のビルド（demo/WebGL の手順）

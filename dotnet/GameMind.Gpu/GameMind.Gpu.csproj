@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    GPU で学習を速くする追加パッケージ（.NET 専用）。Metal（Mac）と CUDA（NVIDIA）の行列積を自前で実装する。
+    外部パッケージは使わない。OS の Metal・NVIDIA のドライバと NVRTC を P/Invoke で呼ぶので、ランタイム（netstandard2.1、Unity 用）には入れない。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <RootNamespace>GameMind.Gpu</RootNamespace>
+    <AssemblyName>GameMind.Gpu</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <PackageId>GameMind.Gpu</PackageId>
+    <Version>0.1.0</Version>
+    <Description>GPU acceleration for GameMind training: self-written Metal (macOS) and CUDA (NVIDIA) matrix multiplication, no external packages.</Description>
+    <Authors>GameMind contributors</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="GameMind.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../GameMind/GameMind.csproj" />
+  </ItemGroup>
+</Project>
