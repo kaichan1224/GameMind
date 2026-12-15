@@ -321,10 +321,10 @@ gamemind balance tune --rules battle --params "species.*.speed" --algorithm beam
 <pre>$ gamemind optimize team --algorithm all --rounds 10 --candidate-games 100 --confirm-games 1000
 ■ 比較（得点率は探索に使わなかった種での測り直し）
   beam      40.9% →  71.6%  評価  92  対局  20000  Dawnback（先頭）[…] / Duskmoth[…] / Craghorn[…]
-  sa        40.9% →  66.1%  評価  82  対局  17200  …
+  sa        40.9% →  69.5%  評価  84  対局  18300  …
   ga        40.9% →  71.5%  評価  88  対局  16900  …
   random    40.9% →  71.5%  評価  87  対局  15000  …</pre>
-  <p>コマンドバトルの編成（種類・先頭・技構成、約 40 万通り）を、無作為な相手への得点率で探した例です（Apple M2 で 1 つ 7〜9 秒）。<code>--species-only --exhaustive</code> で種類だけの 20 通りを総当たりすると、最良は 66.2% でした。技構成まで選ぶと 7 割を超えます。自分のゲームでは、ライブラリの <code>GameMind.Optimization</code>（<code>CombinationSpace</code>・<code>NoisyOptimizer</code> など）で同じ探索を組めます。</p>
+  <p>コマンドバトルの編成（種類・先頭・技構成、約 40 万通り）を、無作為な相手への得点率で探した例です（Apple M2 で 1 つ 7〜9 秒）。<code>--species-only --exhaustive</code> で種類だけの 20 通りを総当たりすると、最良は 66.2% でした。技構成まで選ぶと 7 割を超えます。種を変えた 5 回の平均は beam 71.5%・random 69.9%・sa 69.5%・ga 68.8% で、どのアルゴリズムも出発点（41%）から約 30 ポイント上げました。自分のゲームでは、ライブラリの <code>GameMind.Optimization</code>（<code>CombinationSpace</code>・<code>NoisyOptimizer</code> など）で同じ探索を組めます。</p>
 
   <h2 id="trouble">うまくいかないとき</h2>
   <ul>
