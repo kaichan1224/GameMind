@@ -37,6 +37,7 @@
       <li><a href="#train">train</a> · <a href="#arena">arena</a> · <a href="#explain">explain</a></li>
       <li><a href="#export">export</a> · <a href="#verify">verify</a></li>
       <li><a href="#offline">offline</a> · <a href="#record">record</a> · <a href="#distill">distill</a></li>
+      <li><a href="#balance">balance</a> · <a href="#optimize">optimize</a>（数値と組み合わせの探索）</li>
       <li><a href="#lanes">lanes</a></li>
       <li><a href="#trouble">うまくいかないとき</a></li>
     </ol>
@@ -117,6 +118,8 @@ dotnet run --project GameMind.Cli -c Release -- --help</pre>
     <tr><td><a href="#distill">distill</a></td><td>教師モデルから小さな生徒モデルを学習する</td></tr>
     <tr><td><a href="#arena">arena</a></td><td>2 つのモデルを対戦させて成績・Elo 差を出す（SPRT・場面集も）</td></tr>
     <tr><td><a href="#lanes">lanes</a></td><td>レーン攻城戦で AI 同士を対戦させ、勝率・リプレイ（HTML）を出す</td></tr>
+    <tr><td><a href="#balance">balance</a></td><td>AI どうしの対局でバランスと面白さを測り、数値を調整する（アルゴリズムを選べる）</td></tr>
+    <tr><td><a href="#optimize">optimize</a></td><td>編成・技構成のような組み合わせを、ビームサーチ・焼きなまし法・遺伝的アルゴリズムで探す</td></tr>
     <tr><td><a href="#record">record</a></td><td>2 つのモデルを対戦させてプレイログ（.gmr）を作る</td></tr>
     <tr><td><a href="#export">export</a></td><td>量子化・検証データ付きで配布用の .gmm を書き出す</td></tr>
     <tr><td><a href="#verify">verify</a></td><td>.gmm の形式・推論照合・互換性を検査する</td></tr>
@@ -272,6 +275,56 @@ dotnet run --project GameMind.Cli -c Release -- --help</pre>
 <pre>$ gamemind lanes --seed 7 --html replay.html
 game 1: mcts(200/decision) (blue) vs heuristic (red) seed 7 → mcts, crowns 1-0, 180.0s, 3366 ms</pre>
   <p>できた <code>replay.html</code> はブラウザで開くだけで再生できます（<a href="play.html#lanes">体験ページ</a>に例があります）。<code>--think 10</code> で反応を遅くしたり、<code>--select rm</code> で同時手番の選び方を変えたりして、勝率の変化を比べられます。<code>--a mix:model.gmm</code> は、ゲームのサンプルと同じ読み方（事前確率はネットと手書きの点数を 3:7 で混ぜ、価値はロールアウト）です。</p>
+
+  <h2 id="balance"><code>balance</code>：バランスを測って数値を調整する</h2>
+<pre>gamemind balance &lt;action&gt; --rules &lt;game&gt; [options]
+  data          数値の表を JSON に書き出す（--out）。編集して --data で読ませる（battle）
+  report        対局させて、公平さ・面白さの指標と問題点を出す
+  tune          目的関数（公平さ＋面白さ＋変更の小ささ）を小さくする数値を探す。--out に調整後の表
+  sensitivity   数値を 1 つずつ ±--fraction 動かしたときの指標の変化
+  boundary      --param を動かして、--metric が --threshold をまたぐ値を探す
+  explore       MAP-Elites：--x と --y の指標の格子ごとに良い案を集める
+  advise        Claude 用の要求を書く（--prompt-out）、応答（--answer）の案を対局で検証する
+tune         --generations 8 --population 8 --candidate-games 400 --confirm-games &lt;--games&gt; --step 0.15 --out &lt;data.json&gt;
+             --algorithm es|beam|sa|ga|random（既定 es：進化戦略。beam は --width / --expand、sa は --temperature も）</pre>
+  <p>共通のオプション（<code>--games</code>・<code>--sims</code>・<code>--params</code>・<code>--objective</code> など）は <code>gamemind balance --help</code> で見られます。</p>
+<pre>gamemind balance report --rules battle
+gamemind balance tune --rules battle --params "species.*.speed" --algorithm beam --out tuned.json</pre>
+  <p><code>tune</code> は、候補を同じ種（同じ相手・同じ乱数）で比べ、各回の最良を多めの対局で確かめ直し、最後に探索に使わなかった種で測り直します。<code>--algorithm</code> で探索のしかたを選べます（既定の <code>es</code> は数値の調整向けの進化戦略）。</p>
+
+  <h2 id="optimize"><code>optimize</code>：組み合わせを探す</h2>
+<pre>gamemind optimize team [options]
+  コマンドバトルで、無作為な相手チームに最もよく勝つ編成を探す。既定は種類・先頭・各体の技 4 つまで決める（約 40 万通り）
+  --species-only            種類 3 体だけを探す（技構成は対局ごとに無作為。既定の表なら 20 通りで、--exhaustive で総当たりできる）
+  --algorithm &lt;name&gt;        beam | sa | ga | random | all（all は同じ設定で全部を比べる。既定 beam）
+  --rounds &lt;n&gt;              回数（既定 6）
+  --population &lt;n&gt;          1 回に評価する候補の数の目安（既定 8）
+  --candidate-games &lt;n&gt;     候補 1 つの対局数（既定 60）
+  --confirm-games &lt;n&gt;       各回の最良と出発点を確かめ直す対局数（既定 200）
+  --sims &lt;n&gt;                AI の 1 手あたりの探索回数（既定 32）
+  --threads &lt;n&gt;             並列の対局数（既定 4）
+  --seed &lt;n&gt;                乱数の種（既定 1）
+  --strength &lt;x&gt;            近傍の強さ（変える箇所の割合、既定 0.34 = 1 箇所）
+  --width &lt;n&gt; --expand &lt;n&gt;  beam の幅と、1 候補から作る近傍の数（既定 Population から決める）
+  --temperature &lt;x&gt;         sa の最初の温度（既定 0 = 最初の回から決める）
+  --start &lt;a,b,c&gt;           出発点の種類（名前。先頭から。既定は表の先頭 3 体、技は選ばれやすい 4 つ）
+  --exhaustive              --species-only の全通りを --confirm-games 局ずつ測り、順位表を出す（答え合わせ）
+  --data &lt;json&gt;             数値の表（gamemind balance data の形）
+  --json &lt;path&gt;             結果を JSON で書く</pre>
+  <div class="table-wrap"><table>
+    <tr><th>アルゴリズム</th><th>やり方</th></tr>
+    <tr><td><code>beam</code></td><td>局所ビームサーチ：良い候補を何個か残し、それぞれの近く（1 体・技 1 つ・先頭を替えた編成）を広げて、また上位を残す</td></tr>
+    <tr><td><code>sa</code></td><td>焼きなまし法：今の候補と近くの候補を比べ、悪くても温度に応じて移る（最初は大胆に、だんだん慎重に）</td></tr>
+    <tr><td><code>ga</code></td><td>遺伝的アルゴリズム：良い候補どうしを掛け合わせ（体ごとにどちらかの親から受け継ぐ）、少し変える</td></tr>
+    <tr><td><code>random</code></td><td>ランダムサーチ：比べるための基準</td></tr>
+  </table></div>
+<pre>$ gamemind optimize team --algorithm all --rounds 10 --candidate-games 100 --confirm-games 1000
+■ 比較（得点率は探索に使わなかった種での測り直し）
+  beam      40.9% →  71.6%  評価  92  対局  20000  Dawnback（先頭）[…] / Duskmoth[…] / Craghorn[…]
+  sa        40.9% →  66.1%  評価  82  対局  17200  …
+  ga        40.9% →  71.5%  評価  88  対局  16900  …
+  random    40.9% →  71.5%  評価  87  対局  15000  …</pre>
+  <p>コマンドバトルの編成（種類・先頭・技構成、約 40 万通り）を、無作為な相手への得点率で探した例です（Apple M2 で 1 つ 7〜9 秒）。<code>--species-only --exhaustive</code> で種類だけの 20 通りを総当たりすると、最良は 66.2% でした。技構成まで選ぶと 7 割を超えます。自分のゲームでは、ライブラリの <code>GameMind.Optimization</code>（<code>CombinationSpace</code>・<code>NoisyOptimizer</code> など）で同じ探索を組めます。</p>
 
   <h2 id="trouble">うまくいかないとき</h2>
   <ul>

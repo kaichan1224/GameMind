@@ -341,6 +341,7 @@ Muon（実験的、Jordan ほか 2024）：行列パラメータの運動量を 
 | メンバー | 説明 |
 | --- | --- |
 | `NetworkConfig Config { get; }` | 構成。 |
+| `int FeatureSize { get; }` | 胴体の特徴の次元（`NetworkOutput.Features` の列数）。 |
 | `int InputSize { get; }` | 入力 1 件分の float 数。 |
 | `long ParameterCount { get; }` | パラメータの総要素数。 |
 | `IReadOnlyList<Parameter> Parameters { get; }` | 全パラメータ（作った順。.gmm の保存順）。 |
@@ -350,6 +351,7 @@ Muon（実験的、Jordan ほか 2024）：行列パラメータの運動量を 
 | `NetworkOutput CreateOutput()` | 出力を受け取る入れ物を作る。 |
 | `Parameter FindParameter(string name)` | 名前でパラメータを探す（なければ null）。 |
 | `void Forward(Tape tape, Tensor input, int[] tokenCounts, NetworkOutput output)` | テープの上で順伝播する。 input は Vector なら [N, F]、Spatial なら [N, H, W, C]、Tokens なら [N, MaxTokens, TokenDim]（どれも要素数が合えば 2 次元でもよい）。 tokenCounts は Tokens のときのサンプルごとの有効トークン数（null なら全部有効）。 |
+| `Tensor ValueFromFeatures(Tape tape, Tensor features)` | 胴体の特徴 features [N, Width] から価値ヘッドだけを計算する（WDL ならロジット [N, 3]、席相対なら tanh 後の値）。 特徴を少し動かしたときの価値の変化（概念の向きの感度）を調べるために使う。 |
 | `void ZeroGrad()` | 全パラメータの勾配を 0 にする。 |
 
 <a id="networkconfig"></a>
@@ -370,19 +372,25 @@ Muon（実験的、Jordan ほか 2024）：行列パラメータの運動量を 
 | `int KernelSize { get; set; }` | ResNet の畳み込みカーネルの大きさ（奇数）。 |
 | `NetworkKind Kind { get; set; }` | 胴体の種類。 |
 | `int PlayerCount { get; set; }` | プレイヤー数。 |
-| `int PolicyChannels { get; set; }` | ResNet の方策ヘッドの 1×1 畳み込みのチャンネル数。 |
+| `int PolicyChannels { get; set; }` | ResNet の方策ヘッドの 1×1 畳み込みのチャンネル数（`PolicyHeadKind.Dense` のとき）。 |
+| `PolicyHeadKind PolicyHead { get; set; }` | 方策ヘッドの形式（既定は全結合）。 |
 | `int PolicySize { get; set; }` | 方策ヘッドの出力数（行動空間の `IActionSpace.Size`）。 |
 | `bool QkNorm { get; set; }` | Transformer で QK-Norm を使うか。 |
 | `ValueHeadKind ValueHead { get; set; }` | 価値ヘッドの形式。WDL は 2 人ゲーム専用。 |
 | `int ValueHidden { get; set; }` | 価値ヘッドの隠れ幅。0 なら Width。 |
 | `int ValueSize { get; }` | 価値ヘッドの出力数（WDL は 3、席相対はプレイヤー数）。 |
 | `int Width { get; set; }` | 胴体の幅（MLP の隠れ幅、ResNet のチャンネル数、Transformer のモデル次元）。 |
-| `static NetworkConfig FromJson(JsonValue o)` | JSON から読む。 |
+| `void ApplySize(string size)` | 胴体の種類ごとの大きさの目安を当てはめる（幅・ブロック数・Transformer のヘッド数）。size は `NetworkConfig.SizeNames` のどれか。 ResMLP：tiny 64×2、small 128×4、medium 256×6、large 512×8ResNet：tiny 32ch×4、small 64ch×6、medium 96ch×10、large 128ch×15Transformer：tiny 64 次元×2（4 ヘッド）、small 128×4（4）、medium 192×6（6）、large 256×8（8） |
+| `NetworkConfig Clone()` | 複製（JSON を経由する）。 |
+| `static NetworkConfig FromJson(JsonValue o)` | JSON から読む（すべての項目がそろった完全な構成。既定に重ねるなら `NetworkConfig.FromJson`）。 |
+| `static NetworkConfig FromJson(JsonValue overrides, NetworkConfig defaults)` | 既定の構成 defaults に、JSON に書いた項目だけを重ねる。入力の形・方策の大きさ・プレイヤー数・補助ヘッドなど、ゲームで決まる項目は 書かなくてよい（例：`{"size":"medium"}`、`{"kind":"transformer","width":96,"blocks":6}`）。 "size"（`NetworkConfig.SizeNames`）は幅・ブロック数・ヘッド数の目安を当てはめ、同じ JSON に書いた "width" などがそれより優先する。 "kind" を変えて "size" も "width" も書かなければ、新しい種類の "small" を使う（別の種類の幅をそのまま使わない）。 種類の名前は大文字・小文字を区別しない。知らない項目は書き間違いとして `System.FormatException`。 |
 | `static NetworkConfig ResMlp(EncoderShape input, int policySize, int playerCount, int width = 128, int blocks = 4)` | 小型の ResMLP の構成を作る。 |
 | `static NetworkConfig ResNet(EncoderShape input, int policySize, int playerCount, int channels = 64, int blocks = 6)` | 畳み込み ResNet の構成を作る。 |
 | `JsonValue ToJson()` | JSON に書き出す。 |
 | `static NetworkConfig Transformer(EncoderShape input, int policySize, int playerCount, int dim = 64, int blocks = 4, int heads = 4)` | Transformer の構成を作る。 |
 | `void Validate()` | 構成の整合性を検査する。問題があれば内容を示して例外。 |
+| `static string[] SizeNames` | 大きさの目安（`NetworkConfig.ApplySize`）の名前。小さい順。 |
+| `static string[] JsonFields` | JSON の構成に書ける項目の名前（`NetworkConfig.FromJson` は、これ以外の項目を書き間違いとして拒む）。 |
 
 <a id="networkkind"></a>
 ## enum NetworkKind
@@ -404,6 +412,7 @@ Muon（実験的、Jordan ほか 2024）：行列パラメータの運動量を 
 | --- | --- |
 | `NetworkOutput(int auxCount)` |  |
 | `Tensor[] Aux { get; }` | 補助ヘッドの出力（Categorical・Binary はロジット、Regression は値）。 |
+| `Tensor Features { get; }` | ヘッドに入る直前の胴体の特徴 [N, Width]（ResNet は大域プーリング後）。概念プローブなど、ネットの内部を調べるために使う。 テープの上のテンソルなので、テープを Reset するまでに読むこと。 |
 | `Tensor Policy { get; }` | 方策ロジット [N, PolicySize]（マスク前）。 |
 | `Tensor Value { get; }` | 価値：WDL ならロジット [N, 3]、席相対なら tanh 後の値 [N, PlayerCount]。 |
 
@@ -417,7 +426,7 @@ Muon（実験的、Jordan ほか 2024）：行列パラメータの運動量を 
 | `NeuralEvaluator(Network network, IStateEncoder<TState> encoder, IActionSpace<TAction> actionSpace, int maxBatchSize = 1)` |  |
 | `int MaxBatchSize { get; }` |  |
 | `Network Network { get; }` | ネットワーク。 |
-| `float PolicyTemperature { get; set; }` | 方策の温度（1 なら確率そのまま。大きいほど平らになる）。 |
+| `float PolicyTemperature { get; set; }` | 方策の温度（1 なら確率そのまま。大きいほど平らになり、小さいほど尖る）。正の有限値であること （0 は 1/0 で事前確率が NaN になり、探索が黙って一様分布に戻ってしまうので拒む）。 |
 | `void Evaluate(TState state, EvaluationContext<TAction> context, IRng rng)` |  |
 | `void EvaluateBatch(TState[] states, EvaluationContext<TAction>[] contexts, int count, IRng rng)` |  |
 
@@ -480,6 +489,16 @@ Muon（実験的、Jordan ほか 2024）：行列パラメータの運動量を 
 | `Parameter Find(string name)` | 名前でパラメータを探す（なければ null）。 |
 | `Parameter Norm(string name, int size, float value)` | 正規化層のゲイン（1）またはシフト（0）を登録する。 |
 | `Parameter Weight(string name, int rows, int cols, float gain = 1f, bool boundary = false)` | 重み行列 [rows, cols] を N(0, gain² / rows) で初期化して登録する。 |
+
+<a id="policyheadkind"></a>
+## enum PolicyHeadKind
+
+方策ヘッドの形式。
+
+| 値 | 説明 |
+| --- | --- |
+| `Dense` | 全結合（ResNet は 1×1 畳み込みで `NetworkConfig.PolicyChannels` チャンネルにしてから全結合）。どんな行動空間にも使える。 |
+| `Spatial` | 全畳み込み（ResNet 専用）：1×1 畳み込みで 1 チャンネルにし、マスごとの値をそのままロジットにする。行動が盤のマスと 1 対 1 （方策の大きさ = 高さ × 幅、番号 = 行 × 幅 + 列）のゲーム向け。全結合の H·W × H·W の重みがなくなり、盤の位置によらない形を学べる。 |
 
 <a id="resconvblock"></a>
 ## class ResConvBlock

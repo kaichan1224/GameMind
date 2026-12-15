@@ -19,6 +19,7 @@
 | `void CopyFrom(ActionBuffer<T> other)` | 他のバッファの内容で置き換える。 |
 | `void EnsureCapacity(int capacity)` | 少なくとも capacity 個を割り当てなしで保持できるようにする。 |
 | `int IndexOf(T item)` | 等価な要素の位置。見つからなければ -1。 |
+| `void Truncate(int newCount)` | 先頭の newCount 個だけを残す（容量は保つ）。newCount が要素数以上なら何もしない。 |
 
 <a id="actionstats-taction"></a>
 ## struct ActionStats<TAction>
@@ -29,13 +30,37 @@
 | --- | --- |
 | `ActionStats(TAction action, int visits, float meanValue, float prior)` |  |
 | `ActionStats(TAction action, int visits, float meanValue, float prior, float improvedPolicy, ProofStatus proof)` |  |
+| `ActionStats(TAction action, int visits, float meanValue, float prior, float improvedPolicy, ProofStatus proof, float valueStdError)` | 標準誤差つきで作る（valueStdError は平均価値の標準誤差、求められなければ NaN）。 |
 | `TAction Action { get; }` |  |
 | `float ImprovedPolicy { get; }` | 探索による改善方策（合計 1）。Gumbel 有効時は softmax(logits + σ(completed Q))、 同時手番の Regret Matching では平均方策、それ以外は訪問回数の分布。学習の方策教師に使う。 |
 | `float MeanValue { get; }` | この手を選んだプレイヤーから見た平均価値 [-1, 1]。未訪問なら 0。 |
+| `IReadOnlyList<ChanceOutcomeStats> Outcomes { get; }` | この手の直後の乱数の結果（グループ）ごとの確率と価値（確率の高い順）。明示チャンスノード（`SearchConfig.UseChanceNodes`）を使い、 ルールが `IChanceOutcomes` を実装したときだけ、ルートの視点プレイヤーの手に付く。結果が 1 通りなら null。 |
 | `float Prior { get; }` | 評価器が与えた事前確率（正規化済み）。 |
 | `ProofStatus Proof { get; }` | MCTS-Solver による、この手を選んだプレイヤーから見た証明済みの結果。 |
+| `float ValueStdError { get; }` | `ActionStats.MeanValue` の標準誤差（シミュレーションごとの価値の標本標準偏差 ÷ √訪問回数）。 訪問が 2 回未満か、探索が求めていなければ NaN。MCTS のシミュレーションは独立ではない（方策が途中で変わる）ので目安の値。 |
 | `int Visits { get; }` | この手が探索された回数。 |
 | `float WinRate { get; }` | 価値を勝率 [0, 1] に換算した値。 |
+| `float WinRateStdError { get; }` | `ActionStats.WinRate` の標準誤差（`ActionStats.ValueStdError` の半分。求められなければ NaN）。 |
+| `static float StdError(double sum, double sumSquares, int visits)` | value の和・2 乗の和・回数から標準誤差を求める（2 回未満なら NaN）。 |
+| `ActionStats<TAction> WithOutcomes(IReadOnlyList<ChanceOutcomeStats> outcomes)` | 結果別の統計を付けた複製を返す。 |
+
+<a id="adaptivedifficulty"></a>
+## class AdaptiveDifficulty
+
+勝敗に合わせて難易度を動かす（動的難易度調整）。プレイヤーの得点（勝ち 1・引き分け 0.5・負け 0）を `AdaptiveDifficulty.Record` で渡すと、 プレイヤーの得点が `AdaptiveDifficulty.DesiredPlayerScore` に近づくように強さの水準 `AdaptiveDifficulty.Level`（0〜1）を上下させる。 水準が低いうちは「接戦を狙う」（`Difficulty.TargetWinRate`）で手を緩め、上がるほど読みを増やして目標を外す。 時刻や乱数を使わないので、同じ記録からは同じ難易度になる。
+
+| メンバー | 説明 |
+| --- | --- |
+| `AdaptiveDifficulty(float desiredPlayerScore = 0.5f, float initialLevel = 0.5f, float learningRate = 0.15f)` |  |
+| `float DesiredPlayerScore { get; }` | プレイヤーに取ってほしい得点。 |
+| `int GamesRecorded { get; }` | 記録した対局数。 |
+| `float LearningRate { get; }` | 1 局あたりの水準の動きやすさ。 |
+| `float Level { get; }` | 強さの水準（0 = いちばん易しい、1 = いちばん強い）。 |
+| `int MaxSimulations { get; set; }` | 強い側のシミュレーション回数。 |
+| `int MinSimulations { get; set; }` | 易しい側のシミュレーション回数。 |
+| `float RecentPlayerScore { get; }` | 最近のプレイヤーの得点（指数移動平均）。 |
+| `Difficulty Current()` | 今の水準の難易度。 |
+| `void Record(float playerScore)` | 1 局の結果（プレイヤーの得点 0〜1）を記録し、水準を動かす。 |
 
 <a id="batchingevaluator-tstate-taction"></a>
 ## class BatchingEvaluator<TState, TAction>
@@ -50,6 +75,53 @@
 | `int MaxWaitMilliseconds { get; }` | 最初の要求からの最大待ち時間（ミリ秒）。 |
 | `void Evaluate(TState state, EvaluationContext<TAction> context, IRng rng)` |  |
 
+<a id="beamopponentmodel"></a>
+## enum BeamOpponentModel
+
+ビームサーチで、自分以外のプレイヤーの手をどう決めるか。
+
+| 値 | 説明 |
+| --- | --- |
+| `Greedy` | 相手は 1 手先を読んで、相手にとって評価がいちばん良い手を選ぶ（1 人ずつ手番が回る局面）。 自分と同時に行動する局面では `BeamOpponentModel.Prior` と同じ。 |
+| `Prior` | 相手は評価器の事前確率がいちばん高い手を選ぶ（評価 1 回で済む）。 |
+| `Random` | 相手は一様ランダムに選ぶ。 |
+
+<a id="beamsearch-tstate-taction-trules-teval"></a>
+## class BeamSearch<TState, TAction, TRules, TEval>
+
+ビームサーチ：自分の手で枝分かれし、各深さで評価器の価値の高い上位 `BeamSearchConfig.Width` 局面だけを残して読み進める。 相手の手は `BeamSearchConfig.Opponents` で 1 つに決める。 向いているもの：1 人用のパズル、1 ターンに自分が何回も行動するゲーム（カードを続けて出す、コンボの順番）、評価器が強く読みを浅くしたいとき。 相手の応手を広く読む必要がある対戦では MCTS の方が強い（`ISearchAgent` で比べられる）。隠し情報は探索の最初に 1 度だけ決定化する。偶然の結果は、同じ深さの兄弟局面で同じ乱数を使う（手の違いだけを比べる）。 局面の複製を作るので、MCTS と違って探索中に割り当てがある。
+
+| メンバー | 説明 |
+| --- | --- |
+| `BeamSearch(TRules rules, TEval evaluator, BeamSearchConfig config = null)` |  |
+| `BeamSearchConfig Config { get; }` | 設定。 |
+| `SearchResult<TAction> Search(TState root, int player, ulong seed)` | player の視点で root から探索する。root は変更しない。 |
+
+<a id="beamsearchagent-tstate-taction"></a>
+## class BeamSearchAgent<TState, TAction>
+
+インターフェース経由でルールと評価器を受け取る、ビームサーチのエージェント。
+
+| メンバー | 説明 |
+| --- | --- |
+| `BeamSearchAgent(IGameRules<TState, TAction> rules, IEvaluator<TState, TAction> evaluator, BeamSearchConfig config = null)` |  |
+| `BeamSearchConfig Config { get; }` | 設定。 |
+| `SearchResult<TAction> Search(TState state, int player, ulong seed = 0)` |  |
+
+<a id="beamsearchconfig"></a>
+## class BeamSearchConfig
+
+ビームサーチの設定。
+
+| メンバー | 説明 |
+| --- | --- |
+| `BeamSearchConfig()` |  |
+| `int Depth { get; set; }` | 読む深さ（局面を進める回数。同時手番の 1 回も 1 と数える）。 |
+| `int MaxEvaluations { get; set; }` | 評価の回数の上限（0 なら上限なし）。超えたらその深さで打ち切る。 |
+| `BeamOpponentModel Opponents { get; set; }` | 相手の手の決め方。 |
+| `int Width { get; set; }` | 各深さで残す局面の数（ビーム幅）。1 なら貪欲法。 |
+| `BeamSearchConfig Clone()` | 複製。 |
+
 <a id="chanceoutcome"></a>
 ## struct ChanceOutcome
 
@@ -60,6 +132,20 @@
 | `ChanceOutcome(int key, float probability)` |  |
 | `int Key { get; }` | 結果（またはグループ）の識別子。 |
 | `float Probability { get; }` | この結果が起こる確率。全結果の合計は 1。 |
+
+<a id="chanceoutcomestats"></a>
+## struct ChanceOutcomeStats
+
+ある手の直後の乱数の結果（グループ）1 つの統計。
+
+| メンバー | 説明 |
+| --- | --- |
+| `ChanceOutcomeStats(int outcome, float probability, int visits, float meanValue)` |  |
+| `float MeanValue { get; }` | この結果のあとの、手を選んだプレイヤーから見た平均価値 [-1, 1]（未訪問なら NaN）。 |
+| `int Outcome { get; }` | 結果の識別子（`IPlayerChanceOutcomes` があればプレイヤー自身の結果のグループ）。 |
+| `float Probability { get; }` | この結果が起こる確率（同時手番なら相手の手の訪問の割合で重みづけ）。 |
+| `int Visits { get; }` | この結果のあとを探索した回数。 |
+| `float WinRate { get; }` | この結果のあとの推定勝率 [0, 1]（未訪問なら NaN）。 |
 
 <a id="difficulty"></a>
 ## class Difficulty
@@ -76,7 +162,9 @@
 | `float MistakeRate { get; set; }` | 最善手以外を選ぶ意図的なミスの確率。 |
 | `Difficulty Normal { get; }` | 普通。 |
 | `float PolicyNoise { get; set; }` | ルートの事前確率に混ぜる Dirichlet ノイズの割合（読み筋のばらつき）。 |
+| `Difficulty Rival { get; }` | 好敵手：よく読むが、勝ちすぎそうなら推定勝率 60% 前後の手を選び、終盤まで勝負を残す。 |
 | `int Simulations { get; set; }` | 1 手あたりのシミュレーション回数。 |
+| `float? TargetWinRate { get; set; }` | 接戦を狙う目標の推定勝率（null なら狙わない）。勝ちすぎそうな局面では、十分に読んだ手の中から推定勝率が目標に近い手を選ぶ （`SearchConfig.TargetWinRate`）。意図的なミスと違い、悪手を選ばずに手を緩めるので手加減が見えにくい。 |
 | `float Temperature { get; set; }` | 最終手の温度（0 なら常に最善手、1 なら訪問回数に比例）。 |
 | `void ApplyTo(SearchConfig config)` | config に難易度を反映する（予算・温度・ノイズ・ミス率を上書きする）。 |
 | `SearchConfig CreateConfig(SearchConfig template = null)` | 難易度を反映した新しい設定を作る。 |
@@ -139,6 +227,15 @@
 | --- | --- |
 | `MostVisits` | 最多訪問の手（同数なら価値の高い手）。 |
 | `Lcb` | 価値の信頼下限（LCB）が最大の手（Leela Chess Zero / KataGo）。訪問が少なく価値がたまたま高い手を選ぶ事故を防ぐ。 |
+
+<a id="iactionsampler-tstate-taction"></a>
+## interface IActionSampler<TState, TAction>
+
+連続値（または非常に多い）の行動空間のための拡張インターフェース（任意）。ルールが実装する。 `SearchConfig.SampledActions` が正のとき、探索はノードを展開するたびに `IGameRules.GetLegalActions` の代わりにこれを呼び、返された有限個の候補を枝にする。 実装の約束: `IGameRules.GetLegalActions` は粗い離散化（基底の手）を返すまま残す。 ロールアウト・検査・学習（固定長の方策）はそちらを使う。候補に基底の手を含めると、離散化より悪くならない。返す手はすべて state で合法であること（探索は候補の合法性を照合しない）。乱数は rng だけを使う。同じ state・rng なら同じ候補を返す。1 つ以上返す。返さなければ探索は `IGameRules.GetLegalActions` を使う。 Progressive Widening と組み合わせると、事前確率の高い候補から少しずつ読む（Sampled MuZero と同じ考え方）。
+
+| メンバー | 説明 |
+| --- | --- |
+| `void SampleActions(TState state, int player, int count, IRng rng, ActionBuffer<TAction> result)` | player の候補の手を最大 count 個 result に追加する。 |
 
 <a id="iactionspace-taction"></a>
 ## interface IActionSpace<TAction>
@@ -213,6 +310,15 @@
 | --- | --- |
 | `ulong InfoSetKey(TState state, int player)` | state で player が行動するときの情報集合のキー。 |
 
+<a id="iplayerchanceoutcomes"></a>
+## interface IPlayerChanceOutcomes
+
+同時手番のゲームで、乱数結果の識別子（`ChanceOutcome.Key`）が複数のプレイヤーの結果を合わせたものになっているとき、 その中の「あるプレイヤー自身の行動の結果」を取り出す（例：両者の命中・外れを合わせた結果から、自分の技の命中・外れだけ）。 ルールが実装すると、探索結果の手ごとの結果別の統計（`ActionStats.Outcomes`）がプレイヤー自身の結果でまとめられる。 実装しなければ識別子をそのまま使う。
+
+| メンバー | 説明 |
+| --- | --- |
+| `int PlayerOutcome(int outcomeKey, int player)` | 結果 outcomeKey のうち、player の行動の結果（グループ）の識別子。 |
+
 <a id="irng"></a>
 ## interface IRng
 
@@ -233,6 +339,24 @@ GameMind 全体で使う乱数源。ルール・探索・学習はすべてこ�
 | メンバー | 説明 |
 | --- | --- |
 | `int Choose(TState state, int player, ActionBuffer<TAction> legal, IRng rng)` | legal の中から player の行動の位置を返す。 |
+
+<a id="iruleextensionsource"></a>
+## interface IRuleExtensionSource
+
+ルールのデコレータ（別のルールを包んで一部の振る舞いを変えるルール）が、中のルールの拡張インターフェース （`IStateHasher`・`IChanceOutcomes`・`ISolverHints` など）を 探索に見せるためのインターフェース。 探索は拡張インターフェースをまずルール自身から探し、見つからなければ `IRuleExtensionSource.ExtensionSource` をたどって探す。 デコレータが自分で実装した拡張はそのまま使われ、実装していない拡張は中のルールのものが使われる。 中のルールの拡張は、デコレータを通さずに同じ局面へ直接呼ばれるので、デコレータは局面の表現を変えないこと。
+
+| メンバー | 説明 |
+| --- | --- |
+| `object ExtensionSource { get; }` | 拡張インターフェースを探す相手（通常は包んでいる中のルール）。null なら探さない。 |
+
+<a id="isearchagent-tstate-taction"></a>
+## interface ISearchAgent<TState, TAction>
+
+局面から手を選ぶ探索の共通の窓口（MCTS・ビームサーチなど）。アルゴリズムを差し替えて比べるときに使う。
+
+| メンバー | 説明 |
+| --- | --- |
+| `SearchResult<TAction> Search(TState state, int player, ulong seed = 0)` | player の視点で state から探索する。state は変更しない。 |
 
 <a id="isolverhints-tstate-taction"></a>
 ## interface ISolverHints<TState, TAction>
@@ -309,6 +433,7 @@ MCCFR の設定（Discounted CFR の重み）。
 | `bool AdvanceRoot(ReadOnlySpan<int> players, ReadOnlySpan<TAction> actions)` | 木の再利用：実際に行われた共同行動（players[i] が actions[i] を選んだ）を伝える。 |
 | `SearchSession<TAction> BeginSearch(TState root, int player, ulong seed)` | フレーム分割探索を始める。root は複製して保持するので、呼び出し側はその後 root を変更してよい。 |
 | `void ClearTree()` | 保持している木を捨てる（次の探索は必ず新しい木から始まる）。 |
+| `void RequestStop()` | 実行中の探索を早めに終わらせる（別スレッドから呼んでよい）。探索は少なくとも 1 回のシミュレーションを終えてから、 それまでの読みで結果を返す。次の探索を始めると解除される。ワーカースレッドの探索の取り消し・破棄に使う。 |
 | `SearchResult<TAction> Search(TState root, int player, ulong seed)` | player の視点で root から探索する。root は変更しない。 |
 
 <a id="mctsagent-tstate-taction"></a>
@@ -325,6 +450,7 @@ MCCFR の設定（Discounted CFR の重み）。
 | `bool AdvanceRoot(ReadOnlySpan<int> players, ReadOnlySpan<TAction> actions)` | 木の再利用：実際に行われた共同行動を伝える。 |
 | `SearchSession<TAction> BeginSearch(TState state, int player, ulong seed = 0)` | フレーム分割探索を始める（`SearchSession`）。 |
 | `void ClearTree()` | 保持している木を捨てる。 |
+| `void RequestStop()` | 実行中の探索を早めに終わらせる（別スレッドから呼んでよい。`Mcts.RequestStop`）。 |
 | `SearchResult<TAction> Search(TState state, int player, ulong seed = 0)` | player の視点で state から探索する。state は変更しない。 |
 
 <a id="parallelmcts"></a>
@@ -373,6 +499,41 @@ MCTS-Solver による証明の状態（その手を選んだプレイヤーか�
 | `int Player { get; }` |  |
 | `int Visits { get; }` |  |
 
+<a id="realtimecontroller-tstate-taction"></a>
+## class RealtimeController<TState, TAction>
+
+連続時間のゲーム向けの、毎フレーム呼ぶ思考器。ルールの `IGameRules.Step` は 「1 意思決定周期ぶん（行動を保持して数フレーム）進める」ものとして書く。 決定点で局面を複製してフレーム分割探索（`SearchSession`）を始め、`RealtimeOptions.ThinkFrames` フレームかけて読み、 読み終えたら行動を切り替えてすぐ次の判断を始める。考えている間は直前の行動を返し続ける（行動の保持）。 探索のホットパスは従来どおり割り当てなし。割り当ては決定点ごとの複製と結果だけ。
+
+| メンバー | 説明 |
+| --- | --- |
+| `RealtimeController(IGameRules<TState, TAction> rules, IEvaluator<TState, TAction> evaluator, SearchConfig config, RealtimeOptions options, TAction initialAction)` |  |
+| `IBeliefModel<TState> BeliefModel { get; set; }` | 決定化に使う信念モデル（null ならルールの Determinize）。 |
+| `SearchConfig Config { get; }` | 探索設定（判断の間なら変更してよい）。 |
+| `TAction CurrentAction { get; }` | いま実行中の行動。 |
+| `int Decisions { get; }` | これまでの判断の回数。 |
+| `bool IsThinking { get; }` | 考え中か（次の判断の探索が進んでいる）。 |
+| `SearchResult<TAction> LastResult { get; }` | 直前の判断の探索結果（説明に使える）。まだ判断していなければ null。 |
+| `RealtimeOptions Options { get; }` | 設定。 |
+| `Func<TState, TState> PredictState { get; set; }` | 反応遅延の補償（任意）。決定点の局面の複製を受け取り、判断が終わる時点の局面の予測を返す （例：今の行動を保持して `RealtimeOptions.ThinkFrames` フレーム進める）。null なら補償しない。 |
+| `void Interrupt()` | 考え中の判断を捨てる（局面が大きく変わったとき、場面転換など）。行動はそのまま。 |
+| `void Reset(TAction initialAction)` | 考え中の判断を捨て、木と行動を初期化する。 |
+| `TAction Update(TState current)` | 毎フレーム呼ぶ。必要なら新しい判断を始め、このフレームの分だけ読み、判断が終われば行動を切り替える。 このフレームに実行すべき行動を返す。current は変更しない。 |
+
+<a id="realtimeoptions"></a>
+## class RealtimeOptions
+
+`RealtimeController` の設定。
+
+| メンバー | 説明 |
+| --- | --- |
+| `RealtimeOptions()` |  |
+| `bool DecideWhenComplete { get; set; }` | 探索の予算（`SearchConfig.Budget`）を使い切ったら、`RealtimeOptions.ThinkFrames` を待たずに行動を切り替える。 false（既定）なら反応遅延を常に一定に保つ。 |
+| `double MillisecondsPerFrame { get; set; }` | 1 フレームあたりの思考時間（ミリ秒）。正なら回数の代わりに時間で区切る（再現性はなくなる）。 |
+| `int Player { get; set; }` | このコントローラーが操作するプレイヤー（席）。 |
+| `ulong Seed { get; set; }` | 最初の判断のシード。判断ごとに 1 ずつ増やす（同じ入力なら同じ行動列になる）。 |
+| `int SimulationsPerFrame { get; set; }` | 1 フレームあたりのシミュレーション回数（`RealtimeOptions.MillisecondsPerFrame` が 0 以下のとき）。 |
+| `int ThinkFrames { get; set; }` | 1 回の判断に使うフレーム数（= 反応遅延）。決定点で局面のスナップショットを取り、このフレーム数だけ少しずつ読んでから行動を切り替える。 1 なら同じフレームで判断する（遅延なし）。人間らしい反応の遅さの調整にも使える。 |
+
 <a id="rngextensions"></a>
 ## static class RngExtensions
 
@@ -409,6 +570,15 @@ MCTS-Solver による証明の状態（その手を選んだプレイヤーか�
 | `SearchConfig Config { get; }` | 全体の設定。探索のたびに各スレッドの設定へ写す。 |
 | `int ThreadCount { get; }` |  |
 | `SearchResult<TAction> Search(TState root, int player, ulong seed)` | player の視点で root から探索する。root は変更しない。 |
+
+<a id="ruleextensions"></a>
+## static class RuleExtensions
+
+ルールの拡張インターフェースを探す補助関数。
+
+| メンバー | 説明 |
+| --- | --- |
+| `static T Find<T>(object rules)` | rules 自身、または `IRuleExtensionSource` でたどった中のルールが実装している T を返す（なければ null）。 |
 
 <a id="rulesvalidator"></a>
 ## static class RulesValidator
@@ -463,17 +633,20 @@ MCTS の設定。既定値は AlphaZero / KataGo / Leela Chess Zero の公開設
 | `int MaxNodes { get; set; }` | ツリー並列探索で確保するノード数の上限（固定長プール）。尽きたら葉で評価だけ行う。 |
 | `float MistakeRate { get; set; }` | 意図的なミスの確率（難易度調整）。この確率で、最善手以外の訪問済みの手を訪問回数に比例して選ぶ。 |
 | `bool NormalizeValues { get; set; }` | 価値を探索中に観測した最小値・最大値で [0, 1] に正規化する（MuZero）。報酬のスケールが [-1, 1] でないゲーム向け。 |
+| `float PlausibleVisitFraction { get; set; }` | `SearchConfig.TargetWinRate` で選んでよい手の、訪問回数の下限（最多訪問の手に対する割合）。 小さいほど目標に合わせやすいが、明らかな悪手が混じって手加減が見えやすくなる。 |
 | `int PrincipalVariationLength { get; set; }` | 想定進行（最善応酬手順）の最大長。 |
 | `bool ProgressiveWidening { get; set; }` | Progressive Widening：1 人だけが行動するノードで、事前確率の高い順に k = max(最小数, ⌈C · N^α⌉) 手だけを候補にする。 |
 | `float RegretMatchingExploration { get; set; }` | Regret Matching の探索率 γ（σ' = (1 − γ)σ + γ / 手の数）。 |
 | `bool ReuseTree { get; set; }` | 木の再利用：探索後に `AdvanceRoot` で実際の行動を伝えると、次の探索でその部分木を引き継ぐ。 |
 | `float RootFpuReduction { get; set; }` | ルートでの FPU の減算係数。 |
+| `int SampledActions { get; set; }` | 行動のサンプリング：ルールが `IActionSampler` を実装していれば、展開時に合法手を列挙する代わりに 最大この数の候補をサンプリングして枝にする（連続値の行動向け）。0 で無効（既定）。 `SearchConfig.ProgressiveWidening` と一緒に使うと、事前確率の高い候補から少しずつ読む。 |
 | `bool SampleSimultaneousPolicy { get; set; }` | 同時手番のルートで、最終手を平均方策からサンプリングする（混合戦略をそのまま使う）。false なら平均方策で最も確率の高い手。 |
 | `float SimultaneousExploration { get; set; }` | 同時手番ノードで、PUCT の代わりに一様ランダムに手を選ぶ確率（Decoupled 選択の探索を各プレイヤーで独立にする）。 `SearchConfig.SimultaneousSelection` が `SimultaneousSelection.DecoupledPuct` のときだけ使う。 |
 | `SimultaneousSelection SimultaneousSelection { get; set; }` | 同時手番ノードでの選び方。既定は Regret Matching（平均方策が混合戦略の均衡に近づく）。 |
 | `float SolverWinValue { get; set; }` | この値以上の報酬を「勝ち」とみなす（これ以上良い結果はないので、その手があれば親が確定する）。 |
 | `bool StableLegalActions { get; set; }` | 合法手が局面ごとに変わらない（決定化で合法手が変化しない）ことを宣言する。true なら選択時の合法手生成を省略して速くなる。 |
 | `bool StopWhenProven { get; set; }` | ルートの結果が証明されたら予算が残っていても探索を止める。 |
+| `float? TargetWinRate { get; set; }` | 接戦を狙う最終手の選び方（難易度調整、Minibal・OSAS 型）。null なら使わない（最善手）。 値は自分の目標の推定勝率（0〜1）：最善手の推定勝率がこれを上回るとき、十分に読んだ手（`SearchConfig.PlausibleVisitFraction`）の中から 推定勝率が目標にいちばん近い手を選ぶ。最善手が目標を下回るときは最善手を選ぶ（わざと負けにはいかない）。 同時手番の局面では、混合戦略の重みで「十分に考えた手」を決める。勝ちが証明された局面では使わない。 |
 | `int TreeReuseNodeLimit { get; set; }` | 木の再利用でノード数がこれを超えたら、再利用せずに木を作り直す（メモリの上限）。 |
 | `bool UseChanceNodes { get; set; }` | 明示チャンスノード：ルールが `IChanceOutcomes` を実装していれば、乱数結果ごとに枝を分ける。 既定は false（Open-Loop：乱数は毎回振り直す）。 |
 | `bool UseGraph { get; set; }` | Monte-Carlo Graph Search：ルールが `IStateHasher` を実装していれば、合流した局面を 1 つのノードで共有する。 決定的な完全情報ゲーム向け。手の価値は子ノードの平均価値（全経路の読みの合計）を使う。 |
@@ -535,12 +708,13 @@ MCTS の設定。既定値は AlphaZero / KataGo / Leela Chess Zero の公開設
 <a id="treeparallelmcts-tstate-taction-trules-teval"></a>
 ## class TreeParallelMcts<TState, TAction, TRules, TEval>
 
-ツリー並列 MCTS：1 つの木を複数スレッドで同時に探索する（Leela Chess Zero / WU-UCT 方式）。 訪問数と価値は `System.Threading.Interlocked` で更新する（ロックなし）。仮想損失：選択中の辺を「負けた訪問」として一時的に数え、スレッドが同じ枝に集中しないようにする。展開は CAS（CompareExchange）で 1 スレッドだけが行う。展開中のノードに来た他のスレッドはその局面を評価して戻る。ノードと辺は固定長のプール（`SearchConfig.MaxNodes`・`SearchConfig.MaxEdges`）。尽きたら葉で評価だけ行う （`TreeParallelMcts.PoolExhausted` で分かる）。対象：各局面で 1 人だけが行動するゲーム（ターン制。Open-Loop の乱数と Determinization は可）。 同時手番のゲームや、Gumbel・Solver・グラフ探索などの機能が必要なら `RootParallelMcts` を使う。 スレッドの実行順に依存するため、結果はシードを固定しても完全には再現しない。
+ツリー並列 MCTS：1 つの木を複数スレッドで同時に探索する（Leela Chess Zero / WU-UCT 方式）。 訪問数と価値は `System.Threading.Interlocked` で更新する（ロックなし）。仮想損失：選択中の辺を「負けた訪問」として一時的に数え、スレッドが同じ枝に集中しないようにする。展開は CAS（CompareExchange）で 1 スレッドだけが行う。展開中のノードに来た他のスレッドはその局面を評価して戻る。ノードと辺は固定長のプール（`SearchConfig.MaxNodes`・`SearchConfig.MaxEdges`）。尽きたら葉で評価だけ行う （`TreeParallelMcts.PoolExhausted` で分かる）。対象：各局面で 1 人だけが行動するゲーム（ターン制。Open-Loop の乱数と Determinization は可）。 同時手番のゲームや、Gumbel・Solver・グラフ探索などの機能が必要なら `RootParallelMcts` を使う。 効かない設定は `TreeParallelMcts.IgnoredSettings` で分かる。 スレッドの実行順に依存するため、結果はシードを固定しても完全には再現しない。
 
 | メンバー | 説明 |
 | --- | --- |
 | `TreeParallelMcts(TRules rules, TEval[] evaluators, SearchConfig config = null)` |  |
 | `SearchConfig Config { get; }` |  |
+| `IReadOnlyList<string> IgnoredSettings { get; }` | 設定のうち、ツリー並列では効かないもの（構築時の設定で判定）。空でなければ、単一スレッドの `Mcts` や `RootParallelMcts` とは結果の性質が変わる。設定を共有するときの確認用。 |
 | `bool PoolExhausted { get; }` | 直前の探索でノードか辺のプールが尽きたか（尽きた後の葉は展開されず評価だけになる）。 |
 | `int ThreadCount { get; }` | 探索スレッド数。 |
 | `SearchResult<TAction> Search(TState root, int player, ulong seed)` | player の視点で root から探索する。root は変更しない（各スレッドが Determinize で複製する）。 |

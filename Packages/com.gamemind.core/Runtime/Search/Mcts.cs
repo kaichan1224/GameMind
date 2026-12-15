@@ -1843,7 +1843,7 @@ namespace GameMind
     /// インターフェース経由でルールと評価器を受け取る、使いやすい MCTS エージェント。
     /// 最高速度が必要なら、ルールを struct で実装して <see cref="Mcts{TState,TAction,TRules,TEval}"/> を直接使う。
     /// </summary>
-    public sealed class MctsAgent<TState, TAction>
+    public sealed class MctsAgent<TState, TAction> : ISearchAgent<TState, TAction>
     {
         private readonly Mcts<TState, TAction, IGameRules<TState, TAction>, IEvaluator<TState, TAction>> mcts;
 

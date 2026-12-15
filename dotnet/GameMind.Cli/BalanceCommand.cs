@@ -46,6 +46,7 @@ namespace GameMind.Cli
   --ignore-actions <s>  この文字列で始まる行動を「使われない行動」の判定から外す（battle の既定は 交代）
   --json <path>         結果を JSON で書く
 tune         --generations 8 --population 8 --candidate-games 400 --confirm-games <--games> --step 0.15 --out <data.json>
+             --algorithm es|beam|sa|ga|random（既定 es：進化戦略。beam は --width / --expand、sa は --temperature も）
 sensitivity  --fraction 0.1
 boundary     --param <name> --metric <name> --threshold <v> [--steps 6]
 explore      --x leadChanges:0:3 --y meanLength:5:40 [--bins 4 --iterations 40] [--out-dir <dir>]
@@ -213,10 +214,20 @@ advise       --prompt-out <request.json> | --answer <response.json> [--out <data
                     ConfirmGames = args.GetInt("confirm-games", config.Games),
                     InitialStep = args.GetDouble("step", 0.15),
                     Seed = config.Seed,
+                    Algorithm = args.Get("algorithm", "es"),
+                    Settings = new GameMind.Optimization.OptimizerSettings
+                    {
+                        BeamWidth = args.GetInt("width", 0),
+                        Expansions = args.GetInt("expand", 0),
+                        Temperature = args.GetDouble("temperature", 0),
+                    },
                     Progress = p => Console.Error.WriteLine($"  世代 {p.Generation}/{p.Generations}  この世代の最良 {p.GenerationBest:F4}  これまでの最良 {p.BestLoss:F4}  幅 {p.Step:F3}  対局 {p.GamesPlayed}"),
                 };
                 string outPath = args.Get("out"), json = args.Get("json");
                 args.WarnUnused();
+                if (Array.IndexOf(GameMind.Optimization.Optimizers.Names, options.Algorithm) < 0)
+                    throw new CliException("unknown --algorithm: " + options.Algorithm + " (" + string.Join(", ", GameMind.Optimization.Optimizers.Names) + ")");
+                Console.Error.WriteLine($"アルゴリズム {options.Algorithm}（{GameMind.Optimization.Optimizers.Describe(options.Algorithm)}）");
                 Console.Error.WriteLine($"調整する数値 {space.Count} 個、{options.Generations} 世代 × {options.Population} 候補 × {options.GamesPerCandidate} 局（確かめ直し {options.ConfirmGames} 局）");
                 var tuner = new BalanceTuner<TState, TAction>(sim, space, objective, options);
                 var result = tuner.Run();
@@ -234,6 +245,7 @@ advise       --prompt-out <request.json> | --answer <response.json> [--out <data
                 if (json != null)
                 {
                     var o = JsonValue.NewObject()
+                        .Set("algorithm", result.Algorithm)
                         .Set("improved", result.Improved)
                         .Set("gamesPlayed", result.GamesPlayed)
                         .Set("baselineLoss", result.Baseline.Loss)
@@ -259,7 +271,7 @@ advise       --prompt-out <request.json> | --answer <response.json> [--out <data
             internal static string FormatTune(TuneResult r)
             {
                 var sb = new StringBuilder();
-                sb.AppendLine($"■ 調整の結果（対局 {r.GamesPlayed} 局）");
+                sb.AppendLine($"■ 調整の結果（{r.Algorithm}、対局 {r.GamesPlayed} 局）");
                 sb.AppendLine($"  目的関数  {r.Baseline.Loss:F4} → {r.Best.Loss:F4}（調整に使った種）" + (r.Improved ? "" : "：今の値より良い案は見つかりませんでした"));
                 if (r.Improved)
                     sb.AppendLine($"  検証      {r.BaselineHoldout.Loss:F4} → {r.BestHoldout.Loss:F4}（別の種で測り直し）" + (r.ConfirmedOnHoldout ? "" : "：別の種では改善を確認できませんでした（対局数を増やしてください）"));
