@@ -19,9 +19,11 @@
 | `Action<string> Log { get; set; }` | 反復ごとに呼ばれる記録の出力先（null なら出さない）。 |
 | `Network PlayNetwork { get; }` | 自己対戦に使うネット（EMA の重み、ゲーティング時は昇格したモデル）。 |
 | `ReplayBuffer Replay { get; }` | リプレイバッファ。 |
+| `ProgressCallback SelfPlayProgress { get; set; }` | 自己対戦の対局が 1 局終わるたびに呼ばれる（反復ごとに 0 から数え直す。null なら呼ばない。ワーカーのスレッドから呼ばれる）。 |
 | `GameStore Store { get; }` | 対局の記録。 |
 | `NetworkTrainer Trainer { get; }` | 学習器。 |
 | `Network TrainingNetwork { get; }` | 学習中のネット。 |
+| `ProgressCallback TrainProgress { get; set; }` | 学習のステップが 1 つ終わるたびに呼ばれる（反復ごとに 0 から数え直し、始めに 0 で呼ぶ。null なら呼ばない）。 |
 | `static int CopyMatching(Network source, Network target)` | 名前と大きさが一致するパラメータだけをコピーする（オフライン学習のネットに補助ヘッドを足して自己対戦に引き継ぐときなど）。 |
 | `static AlphaZeroPipeline<TState, TAction> ReadCheckpoint(GameDefinition<TState, TAction> game, BinaryReader r, PipelineConfig config = null)` | ストリームからチェックポイントを読む。 |
 | `static AlphaZeroPipeline<TState, TAction> Resume(GameDefinition<TState, TAction> game, string path, PipelineConfig config = null)` | チェックポイントから再開する。config を省略するとチェックポイントに保存された設定を使う （スレッド数などを変えると、自己対戦の推論のまとめ方が変わるので結果は通しの実行と一致しなくなることがある）。 |
@@ -39,11 +41,26 @@
 | メンバー | 説明 |
 | --- | --- |
 | `Arena(GameDefinition<TState, TAction> game, SelfPlayConfig config = null)` |  |
+| `ProgressCallback Progress { get; set; }` | 対局が 1 局終わるたびに呼ばれる（null なら呼ばない）。ワーカーのスレッドから呼ばれる。 |
 | `int ModelSeat(int gameIndex)` | 対局 i で A が座る席。 |
 | `MatchResult Play(PlayerModel<TState, TAction> a, PlayerModel<TState, TAction> b, int games, ulong seed, int firstGame = 0)` | games 局対戦する。 |
 | `PlayedGame<TState>[] PlayGames(PlayerModel<TState, TAction> a, PlayerModel<TState, TAction> b, int games, ulong seed, int firstGame = 0)` | 対局を行い、各局の結果を返す（A は `Arena.ModelSeat` の席）。 |
 | `MatchResult PlayUntilDecided(PlayerModel<TState, TAction> a, PlayerModel<TState, TAction> b, Sprt sprt, int maxGames, int chunk, ulong seed, out SprtDecision decision)` | SPRT で判定がつくまで（最大 maxGames 局）、chunk 局ずつ対戦する。 |
 | `static double ScoreOf<TS>(PlayedGame<TS> g, int seat)` | 席 seat から見た得点（1 / 0.5 / 0）。 |
+
+<a id="calibrationbin"></a>
+## class CalibrationBin
+
+勝率予測の較正表の 1 行（予測した勝率の区間ごとの、実際の勝率）。
+
+| メンバー | 説明 |
+| --- | --- |
+| `CalibrationBin()` |  |
+| `double Actual { get; }` | 区間の局面の、実際の結果（勝ち 1・引き分け 0.5・負け 0）の平均。 |
+| `int Count { get; }` | 区間に入った局面の数。 |
+| `double High { get; }` | 区間の上端（0〜1）。 |
+| `double Low { get; }` | 区間の下端（0〜1）。 |
+| `double Predicted { get; }` | 区間の局面の、予測した勝率の平均。 |
 
 <a id="distillconfig"></a>
 ## class DistillConfig
@@ -69,8 +86,8 @@
 
 | メンバー | 説明 |
 | --- | --- |
-| `static ReplayBuffer CollectPositions<TState, TAction>(GameDefinition<TState, TAction> game, PlayerModel<TState, TAction> model, SelfPlayConfig selfPlay, int games, ulong seed, TrainingHeads heads)` | 蒸留用の局面を集める：モデル（教師）で自己対戦し、本格的な探索をした局面の観測と合法手を記録する。 |
-| `static DistillReport Distill(Network teacher, NetworkConfig studentConfig, ReplayBuffer positions, DistillConfig config, ISymmetry symmetry, ulong seed, Action<string> log = null)` | 教師から生徒を学習する。positions の観測と合法手マスクだけを使う。 |
+| `static ReplayBuffer CollectPositions<TState, TAction>(GameDefinition<TState, TAction> game, PlayerModel<TState, TAction> model, SelfPlayConfig selfPlay, int games, ulong seed, TrainingHeads heads, ProgressCallback progress = null)` | 蒸留用の局面を集める：モデル（教師）で自己対戦し、本格的な探索をした局面の観測と合法手を記録する。 |
+| `static DistillReport Distill(Network teacher, NetworkConfig studentConfig, ReplayBuffer positions, DistillConfig config, ISymmetry symmetry, ulong seed, Action<string> log = null, ProgressCallback progress = null)` | 教師から生徒を学習する。positions の観測と合法手マスクだけを使う。 |
 | `static NetworkConfig PrepareStudentConfig(NetworkConfig teacher, NetworkKind kind, int width, int blocks)` | 生徒の構成を教師に合わせて整える（入力・行動空間・プレイヤー数・価値ヘッド・補助ヘッドを教師から写す）。 |
 
 <a id="distillreport"></a>
@@ -179,13 +196,14 @@ Elo の換算。
 <a id="gamerunner-tstate-taction"></a>
 ## class GameRunner<TState, TAction>
 
-対局を並列に進めるエンジン。自己対戦（教師の記録あり）と対戦評価（記録なし）の両方に使う。 対局 j はワーカー j % Threads が担当し、ネットの葉の評価は `LockstepScheduler` が全対局をまとめて推論する。 同じシード・同じスレッド数なら結果は完全に再現する。
+対局を並列に進めるエンジン。自己対戦（教師の記録あり）と対戦評価（記録なし）の両方に使う。 対局 j はワーカー j % Threads が担当し、ネットの葉の評価は `LockstepScheduler` が全対局をまとめて推論する。 同じシード・同じスレッド数なら結果は完全に再現する（まとめた推論の評価器が乱数を使わない限り。バッチ非対応のモデルを混ぜると推論のまとめ方が実行ごとに変わるため）。
 
 | メンバー | 説明 |
 | --- | --- |
 | `GameRunner(GameDefinition<TState, TAction> game, IReadOnlyList<PlayerModel<TState, TAction>> models, SelfPlayConfig config)` |  |
 | `long LastBatchCount { get; }` | 直前の `GameRunner.Play` での推論の回数。 |
 | `long LastEvaluatedCount { get; }` | 直前の `GameRunner.Play` で推論した局面の数。 |
+| `ProgressCallback Progress { get; set; }` | 対局が 1 局終わるたびに呼ばれる（null なら呼ばない）。ワーカーのスレッドから呼ばれる。 |
 | `PlayedGame<TState>[] Play(IReadOnlyList<GameJob> jobs)` | 対局をすべて行い、指定の順に結果を返す。 |
 | `static void PolicyTarget(SearchResult<TAction> result, IActionSpace<TAction> space, bool useImproved, bool pruning, float forcedK, float cPuct, Span<float> dest)` | 探索結果から方策教師を作る（行動空間の上の分布、dest は 0 で初期化済み）。 Gumbel・同時手番は改善方策（平均方策）、PUCT は訪問分布（pruning が真なら Policy Target Pruning を適用）。 |
 | `static void PruneVisits(IReadOnlyList<ActionStats<TAction>> actions, Span<float> visits, int best, int total, float forcedK, float cPuct)` | Policy Target Pruning（KataGo）：最善手以外の手から、Forced Playouts で足された訪問を 「PUCT の値が最善手を超えない範囲で」最大 √(k·P·N) 回まで取り除く。残りが 1 回以下なら 0 にする。 |
@@ -231,6 +249,7 @@ Elo の換算。
 | --- | --- |
 | `static List<string> FindDifferences(GmrHeader header, EncoderShape input, int policySize, int players, string schema)` | 見出しがエンコーダ・行動空間と合っているか確かめ、違いを列挙する（空なら互換）。 |
 | `static List<GmrGame> ReadAll(string path, out GmrHeader header)` | ファイルの全対局を読む。 |
+| `static List<GmrGame> ReadAll(string path, out GmrHeader header, ProgressCallback progress)` | ファイルの全対局を読む。1 局読むたびに、読んだバイト数とファイルの大きさを progress に知らせる。 |
 | `static GmrGame ReadGame(BinaryReader r, GmrHeader header)` | 次の 1 局を読む（終端・ファイルの終わり・書きかけのブロックなら null）。CRC が合わなければ例外。 |
 | `static GmrHeader ReadHeader(BinaryReader r)` | 見出しを読む。 |
 | `static void WriteEnd(BinaryWriter w)` | 終端を書く。 |
@@ -410,7 +429,9 @@ PFSP（Prioritized Fictitious Self-Play、AlphaStar）のリーグ。過去の�
 | `long EvaluatedCount { get; }` | これまでに評価した局面の数。 |
 | `int Workers { get; }` | ワーカー数。 |
 | `IEvaluator<TState, TAction> CreateClient(int worker, int model)` | ワーカー worker がモデル model を使うための評価器を作る。 |
+| `void Resume(int worker)` | `LockstepScheduler.Suspend` した worker が、まとめた推論に戻る。 |
 | `void Run(int jobCount, Action<int, int> work)` | jobCount 件の仕事を Workers 本のスレッドで実行する。仕事 j はワーカー j % Workers が番号順に行う（割り当ては固定で決定的）。 例外は全ワーカーの終了後にまとめて投げ直す。 |
+| `void Suspend(int worker)` | worker がしばらくまとめた推論を使わない（バッチ非対応の評価器で探索する）ことを伝える。戻るまで、他のワーカーは この worker の提出を待たずに推論する。`LockstepScheduler.Resume` と対で呼ぶ。 （以前は非対応の評価器で考えているワーカーがいる間、全ワーカーが止まっていた） |
 
 <a id="matchresult"></a>
 ## class MatchResult
@@ -454,6 +475,35 @@ PFSP（Prioritized Fictitious Self-Play、AlphaStar）のリーグ。過去の�
 | `void EndInvoke(IAsyncResult result)` |  |
 | `void Invoke(int slot, ReadOnlySpan<float> logits, float value)` |  |
 
+<a id="modelaccuracy"></a>
+## static class ModelAccuracy
+
+ネットの精度を検証用の対局で測る。
+
+| メンバー | 説明 |
+| --- | --- |
+| `static ModelAccuracyReport Evaluate(Network net, GmrHeader header, IReadOnlyList<GmrGame> games)` | 対局の列 games（`GmrFormat.ReadAll` で読んだもの）でネット net の精度を測る。 方策の教師は記録された方策（あれば）か選んだ手、価値の教師はその手を選んだプレイヤーの最終結果。 |
+
+<a id="modelaccuracyreport"></a>
+## class ModelAccuracyReport
+
+検証用の対局（.gmr）に対するネットの精度。方策は「教師の手（記録された手）とどれだけ一致するか」、 価値は「予測した勝率が実際の結果とどれだけ合うか（較正）」で測る。
+
+| メンバー | 説明 |
+| --- | --- |
+| `ModelAccuracyReport()` |  |
+| `double Brier { get; }` | Brier スコア（0 が最良、常に 50% と答えると 0.25）。 |
+| `IReadOnlyList<CalibrationBin> Calibration { get; }` | 較正表（10 区間）。 |
+| `double CalibrationError { get; }` | 期待較正誤差（ECE：区間ごとの \|予測 − 実際\| を局面数で重み付けした平均）。 |
+| `int Games { get; }` | 対局の数。 |
+| `IReadOnlyList<PhaseAccuracy> Phases { get; }` | 序盤・中盤・終盤ごとの精度（対局の長さを 3 等分）。 |
+| `double PolicyCrossEntropy { get; }` | 教師の分布に対する方策の交差エントロピー（自然対数、小さいほど良い）。 |
+| `double PolicyTop1 { get; }` | 方策の最大の手が教師の手と一致した割合。 |
+| `double PolicyTop3 { get; }` | 教師の手が方策の上位 3 手に入った割合。 |
+| `int Samples { get; }` | 局面の数。 |
+| `double WinnerAccuracy { get; }` | 勝敗を当てた割合（予測した勝率が 50% を超えた側が勝ったか。引き分けを除く）。 |
+| `JsonValue ToJson()` | JSON にする（CLI・ダッシュボード用）。 |
+
 <a id="networktrainer"></a>
 ## class NetworkTrainer
 
@@ -474,6 +524,7 @@ PFSP（Prioritized Fictitious Self-Play、AlphaStar）のリーグ。過去の�
 | `void ReadState(BinaryReader r)` | `NetworkTrainer.WriteState` で書いた状態を読み込む（同じ構成のネットであること）。 |
 | `LossBreakdown TrainOn(ReplayBuffer buffer, ReadOnlySpan<int> slots, IRng rng)` | 指定したサンプルで 1 ステップ学習する（数は BatchSize 以下）。 |
 | `LossBreakdown TrainStep(ReplayBuffer buffer, IRng rng)` | バッファから一様にミニバッチを取って 1 ステップ学習する。rng はサンプリングと対称性の選択に使う。 |
+| `static void WdlTarget(float z, float q, float qWeight, Span<float> dest)` | WDL ヘッドの教師（勝ち・引き分け・負けの確率）を、最終結果 z と探索値 q を qWeight で混ぜて dest に書く。 どちらも [−1, 1] に丸めてから W = max(v, 0)、D = 1 − \|v\|、L = max(−v, 0) に写す。期待値 W − L は v に一致し、 ±1・0 の結果では従来の one-hot と同じになる。時間切れの僅差（例 z = +0.02）を完勝として学習しないための連続の写像。 |
 | `void WriteState(BinaryWriter w)` | 学習の状態（ネットの重み・最適化手法・EMA）を書き出す。 |
 
 <a id="offlineconfig"></a>
@@ -543,7 +594,7 @@ PFSP（Prioritized Fictitious Self-Play、AlphaStar）のリーグ。過去の�
 
 | メンバー | 説明 |
 | --- | --- |
-| `static OfflineReport Train(Network network, OfflineDataset data, OfflineConfig config, ISymmetry symmetry, ulong seed, Action<string> log = null)` | network をデータで学習する（その場で更新し、最後に EMA の重みを network に書く）。 |
+| `static OfflineReport Train(Network network, OfflineDataset data, OfflineConfig config, ISymmetry symmetry, ulong seed, Action<string> log = null, ProgressCallback progress = null)` | network をデータで学習する（その場で更新し、最後に EMA の重みを network に書く）。 |
 
 <a id="pfspweighting"></a>
 ## enum PfspWeighting
@@ -555,6 +606,20 @@ PFSP の相手の選び方。
 | `Uniform` | 一様。 |
 | `Hard` | 現在のモデルが苦手な相手ほど多く（(1 − p)^指数、AlphaStar の hard）。 |
 | `Variance` | 勝率が五分に近い相手ほど多く（p(1 − p)）。 |
+
+<a id="phaseaccuracy"></a>
+## class PhaseAccuracy
+
+対局の進み具合（序盤・中盤・終盤）ごとの精度。
+
+| メンバー | 説明 |
+| --- | --- |
+| `PhaseAccuracy()` |  |
+| `double Brier { get; }` | Brier スコア（勝率予測の二乗誤差。0 が最良、常に 50% と答えると 0.25）。 |
+| `int Count { get; }` | 局面の数。 |
+| `string Phase { get; }` | 区間の名前（"opening" / "middle" / "endgame"）。 |
+| `double PolicyTop1 { get; }` | 方策の最大の手が教師の手と一致した割合。 |
+| `double WinnerAccuracy { get; }` | 勝敗を当てた割合（引き分けを除く）。 |
 
 <a id="pipelineconfig"></a>
 ## class PipelineConfig
@@ -613,6 +678,18 @@ PFSP の相手の選び方。
 | `static PlayerModel<TState, TAction> FromBatch(string name, IBatchEvaluator<TState, TAction> evaluator, SearchConfig search)` | 葉をまとめて推論するモデル（ニューラルネット）。 |
 | `static PlayerModel<TState, TAction> FromFactory(string name, Func<IEvaluator<TState, TAction>> factory, SearchConfig search)` | ワーカーごとに評価器を作るモデル（ロールアウトなど、スレッド安全でない評価器）。 |
 | `static PlayerModel<TState, TAction> FromNetwork(string name, Network network, GameDefinition<TState, TAction> game, SearchConfig search, int maxBatch)` | ネットからモデルを作る（推論用のバッチ評価器を内部で作る）。 |
+
+<a id="progresscallback"></a>
+## delegate ProgressCallback
+
+長い処理の進み具合の通知。done は終わった数、total は全体の数（対局なら局数、学習ならステップ数）。 対局の通知はワーカーのスレッドから呼ばれることがあるので、受け取る側はスレッド安全にする。 時間の計測と表示は呼び出し側（CLI など）が行う。
+
+| メンバー | 説明 |
+| --- | --- |
+| `ProgressCallback(object object, IntPtr method)` |  |
+| `IAsyncResult BeginInvoke(long done, long total, AsyncCallback callback, object object)` |  |
+| `void EndInvoke(IAsyncResult result)` |  |
+| `void Invoke(long done, long total)` |  |
 
 <a id="reanalyser-tstate-taction"></a>
 ## class Reanalyser<TState, TAction>
@@ -725,6 +802,7 @@ Reanalyse（MuZero Reanalyse）：リプレイバッファの古いサンプル�
 | `bool RecordFastSearches { get; set; }` | 軽い探索の手も記録するか（教師として弱いので既定は記録しない）。 |
 | `float TemperatureHalfLife { get; set; }` | 温度が初期値と最終値の中間まで下がる手数（半減期）。 |
 | `int Threads { get; set; }` | 並列に進める対局数（ワーカースレッド数）。葉の評価はこの数までまとめて推論する。 |
+| `TruncatedGameTarget TruncatedGames { get; set; }` | 最大手数で打ち切った（終局していない）対局の価値教師 z の作り方。既定は従来どおり打ち切った局面の `IGameRules.GetReturns`（判定勝ちなどを定義したゲーム向け）。 |
 | `bool UseGumbel { get; set; }` | Gumbel 探索を使い、改善方策を方策教師にする（false なら PUCT の訪問分布に Forced Playouts ＋ Policy Target Pruning）。 既定は true：9×9 五目並べで同じ 15 分の学習を比べると、Gumbel（64 / 16 回）が PUCT（160 / 32 回）に 74.5% で勝った。 三目並べのように小さく引き分けの多いゲームでは PUCT（Dirichlet と訪問分布からの温度サンプリング）の方が局面が多様で収束が速かった（docs/progress/M4.md）。 |
 | `static SelfPlayConfig FromJson(JsonValue o)` | JSON から読み込む（ないキーは既定値のまま）。 |
 | `float TemperatureAt(int ply)` | 手数 ply（そのプレイヤーにとっての手数ではなく局全体）での温度。 |
@@ -810,4 +888,15 @@ SPRT の判定。
 | `static TrainingHeads From(NetworkConfig config)` | 構成から名前で補助ヘッドを探す。 |
 | `const string OpponentPolicyName` | 相手方策の補助ヘッドの名前。 |
 | `const string GameName` | ゲーム定義の補助ヘッドの名前。 |
+
+<a id="truncatedgametarget"></a>
+## enum TruncatedGameTarget
+
+最大手数で打ち切った対局の価値教師の作り方（`SelfPlayConfig.TruncatedGames`）。
+
+| 値 | 説明 |
+| --- | --- |
+| `Returns` | 打ち切った局面の `IGameRules.GetReturns`（多くのゲームでは 0＝引き分け）。 |
+| `SearchValue` | z の代わりに、その局面の探索値 q を使う（長引いた対局を引き分けと教えない）。 |
+| `Drop` | 打ち切った対局の教師サンプルを捨てる。 |
 

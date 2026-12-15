@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using GameMind.Neural;
+using GameMind.Optimization;
 
 namespace GameMind.Balance
 {
@@ -201,6 +202,22 @@ namespace GameMind.Balance
             var full = Parent.Defaults();
             for (int i = 0; i < values.Length; i++) full[parentIndex[i]] = parameters[i].Clamp(values[i]);
             return full;
+        }
+
+        /// <summary>
+        /// 最適化の層（<see cref="GameMind.Optimization"/>）の数値の組の空間にする（同じ並び・範囲・今の値を出発点に）。
+        /// アルゴリズムを差し替えて調整するときに使う。
+        /// </summary>
+        public VectorSpace ToVectorSpace()
+        {
+            if (parameters.Count == 0) throw new InvalidOperationException("the parameter space is empty");
+            var dims = new Dimension[parameters.Count];
+            for (int i = 0; i < dims.Length; i++)
+            {
+                var p = parameters[i];
+                dims[i] = new Dimension(p.Name, p.Min, p.Max, p.Current, p.IsInteger);
+            }
+            return new VectorSpace(dims);
         }
 
         /// <summary>値の組を名前つきの JSON オブジェクトにする。</summary>

@@ -1,7 +1,7 @@
 {
   "name": "GameMind.Unity",
   "rootNamespace": "GameMind",
-  "references": ["GameMind.Core","GameMind.Search","GameMind.Neural","GameMind.Training","GameMind.Explainability","GameMind.Balance"],
+  "references": ["GameMind.Core","GameMind.Search","GameMind.Neural","GameMind.Training","GameMind.Explainability","GameMind.Optimization","GameMind.Balance"],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

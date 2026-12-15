@@ -4,7 +4,7 @@
 
 ## コードの置き場所
 - ランタイムのソースの正は `Packages/com.gamemind.core/Runtime/<Layer>/`。`dotnet/GameMind/GameMind.csproj` がそれを glob で取り込む（Unity 依存の `Runtime/Unity` は除外）。新しいファイルは置くだけでよく、csproj を編集しない。
-- 層：Core ← Search / Neural ← Training / Explainability ← Balance ← Llm ← Unity。逆向きの参照は禁止。Search は Neural を参照しない。
+- 層：Core ← Search / Neural / Optimization ← Training / Explainability ← Balance ← Llm ← Unity。逆向きの参照は禁止。Search は Neural を参照しない。Optimization（数値・組み合わせのヒューリスティック探索）は Core だけを参照する。
 - Llm 層は `ILlmClient` の抽象・プロンプト・応答の解析だけを持ち、HTTP を持たない。Claude への接続は `dotnet/GameMind.Claude`（公式 Anthropic SDK、.NET 専用。ランタイムの外部依存ゼロの規則の例外）に置く。探索のホットパスから LLM を呼ばない。
 - Unity では層ごとに別アセンブリになる。**層をまたぐアクセスは public のみ**（`internal` は同じ層の中だけ）。
 - テスト用ゲームと学習定義は `dotnet/GameMind.Samples/`。五目並べ・コマンドバトル・ポーカーのロジックは Unity のサンプルと共有するため `Packages/com.gamemind.core/Samples~/<Game>/Logic/` に置き、`GameMind.Samples.csproj` が glob で取り込む。テストは `dotnet/GameMind.Tests/<Layer>/`（CLI は `Cli/`）。Unity の EditMode テストは `Packages/com.gamemind.core/Tests/Editor/`。

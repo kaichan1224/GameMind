@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using GameMind.Optimization;
 using GameMind.Training;
 
 namespace GameMind.Balance
@@ -24,6 +25,17 @@ namespace GameMind.Balance
 
         /// <summary>乱数の種。</summary>
         public ulong Seed { get; set; } = 7;
+
+        /// <summary>
+        /// 探索のアルゴリズム（<see cref="Optimizers.Names"/>：es 進化戦略（既定）・beam 局所ビームサーチ・sa 焼きなまし法・ga 遺伝的アルゴリズム・random）。
+        /// </summary>
+        public string Algorithm { get; set; } = "es";
+
+        /// <summary>
+        /// アルゴリズムの細かい設定（null なら既定）。<see cref="Population"/> と <see cref="InitialStep"/> は
+        /// <see cref="OptimizerSettings.Population"/> と <see cref="OptimizerSettings.Strength"/> を上書きする。
+        /// </summary>
+        public OptimizerSettings Settings { get; set; }
 
         /// <summary>途中経過を受け取る（null 可）。</summary>
         public Action<TuneProgress> Progress { get; set; }
@@ -96,8 +108,9 @@ namespace GameMind.Balance
     public sealed class TuneResult
     {
         internal TuneResult(ParameterSpace space, EvaluatedCandidate baseline, EvaluatedCandidate best, List<EvaluatedCandidate> history, long games,
-            EvaluatedCandidate baselineHoldout, EvaluatedCandidate bestHoldout)
+            EvaluatedCandidate baselineHoldout, EvaluatedCandidate bestHoldout, string algorithm = "es")
         {
+            Algorithm = algorithm;
             Space = space;
             Baseline = baseline;
             Best = best;
@@ -118,6 +131,9 @@ namespace GameMind.Balance
 
         /// <summary>調整に使わなかった種でも、目的関数が今の値より小さいか。</summary>
         public bool ConfirmedOnHoldout => Improved && BestHoldout.Loss < BaselineHoldout.Loss;
+
+        /// <summary>使ったアルゴリズムの名前（<see cref="TunerOptions.Algorithm"/>）。</summary>
+        public string Algorithm { get; }
 
         /// <summary>調整した空間。</summary>
         public ParameterSpace Space { get; }
@@ -145,11 +161,13 @@ namespace GameMind.Balance
     }
 
     /// <summary>
-    /// 数値の自動調整：0〜1 に正規化した空間で (μ/μ_w, λ) 進化戦略（累積ステップ幅調整つき）を回し、目的関数（<see cref="BalanceObjective"/>）を小さくする。
+    /// 数値の自動調整：<see cref="NoisyOptimizer"/> でアルゴリズム（<see cref="TunerOptions.Algorithm"/>、既定は進化戦略）を回し、
+    /// 目的関数（<see cref="BalanceObjective"/>）を小さくする。
     /// <list type="bullet">
-    /// <item>世代内の候補は同じ種（共通乱数）で <see cref="TunerOptions.GamesPerCandidate"/> 局ずつ測り、順位だけを使う。</item>
+    /// <item>1 回（世代）の候補は同じ種（共通乱数）で <see cref="TunerOptions.GamesPerCandidate"/> 局ずつ測る。</item>
     /// <item>世代の最良の候補だけを <see cref="TunerOptions.ConfirmGames"/> 局で確かめ直し、今の値と同じ種で比べる
     /// （有望な候補ほど多くの対局で確かめる。RuleSmith の考え方）。偶然良く見えた候補を採らないため。</item>
+    /// <item>最後に、調整に使わなかった種で今の値と最良の候補を測り直す（選択の偏りの確認）。</item>
     /// </list>
     /// </summary>
     public sealed class BalanceTuner<TState, TAction>
@@ -184,94 +202,44 @@ namespace GameMind.Balance
         public TuneResult Run()
         {
             long startGames = sim.GamesPlayed;
-            ulong confirmSeed = GameLog.Mix(options.Seed, 0xC0F1);
+            var vector = space.ToVectorSpace();
+            var settings = (options.Settings ?? new OptimizerSettings()).Clone();
+            settings.Population = options.Population;
+            settings.Strength = options.InitialStep;
+            var optimizer = Optimizers.Create(options.Algorithm ?? "es", vector, settings);
+
             var history = new List<EvaluatedCandidate>();
-            var baseline = Evaluate(space.Defaults(), options.ConfirmGames, confirmSeed, 0, true);
-            history.Add(baseline);
-            var best = baseline;
-
-            int d = space.Count;
-            int lambda = Math.Max(2, options.Population);
-            int mu = Math.Max(1, lambda / 2);
-            var weights = new double[mu];
-            double wsum = 0;
-            for (int i = 0; i < mu; i++)
+            EvaluatedCandidate baseHold = null, bestHold = null;
+            EvaluatedCandidate baseline = null;
+            var byTrial = new Dictionary<string, EvaluatedCandidate>();
+            var target = new DelegateObjective<double[]>((values, req) =>
             {
-                weights[i] = Math.Log(mu + 0.5) - Math.Log(i + 1);
-                wsum += weights[i];
-            }
-            double w2 = 0;
-            for (int i = 0; i < mu; i++)
+                bool confirmedRun = req.Kind != TrialKind.Search;
+                var e = Evaluate(values, req.Budget, req.Seed, req.Round, confirmedRun);
+                if (req.Kind == TrialKind.Holdout)
+                {
+                    if (baseHold == null) baseHold = e;
+                    else bestHold = e;
+                }
+                else
+                {
+                    history.Add(e);
+                    if (req.Kind == TrialKind.Baseline) baseline = e;
+                    if (confirmedRun) byTrial[vector.Key(e.Values)] = e;
+                }
+                return e.Loss;
+            });
+            var run = NoisyOptimizer.Run(vector, optimizer, target, new OptimizationOptions
             {
-                weights[i] /= wsum;
-                w2 += weights[i] * weights[i];
-            }
-            double muEff = 1.0 / w2;
-            double cs = (muEff + 2) / (d + muEff + 5);
-            double ds = 1 + 2 * Math.Max(0, Math.Sqrt((muEff - 1) / (d + 1)) - 1) + cs;
-            double chiN = Math.Sqrt(d) * (1 - 1.0 / (4 * d) + 1.0 / (21.0 * d * d));
-
-            var mean = space.Normalize(space.Defaults());
-            var ps = new double[d];
-            double sigma = Math.Max(1e-4, options.InitialStep);
-            var rng = new Xoshiro256(GameLog.Mix(options.Seed, 0x7E57));
-            var z = new double[lambda][];
-            var u = new double[lambda][];
-            var gen = new EvaluatedCandidate[lambda];
-            var order = new int[lambda];
-
-            for (int g = 1; g <= options.Generations; g++)
-            {
-                ulong genSeed = GameLog.Mix(options.Seed, (ulong)g);
-                for (int k = 0; k < lambda; k++)
-                {
-                    z[k] = new double[d];
-                    u[k] = new double[d];
-                    for (int i = 0; i < d; i++)
-                    {
-                        z[k][i] = rng.NextGaussian();
-                        u[k][i] = Math.Max(0, Math.Min(1, mean[i] + sigma * z[k][i]));
-                    }
-                    gen[k] = Evaluate(space.Denormalize(u[k]), options.GamesPerCandidate, genSeed, g, false);
-                    history.Add(gen[k]);
-                    order[k] = k;
-                }
-                Array.Sort(order, (a, b) => gen[a].Loss.CompareTo(gen[b].Loss));
-
-                // 平均の更新（切り詰めた点を使う）と累積ステップ幅調整
-                var zw = new double[d];
-                var newMean = new double[d];
-                for (int j = 0; j < mu; j++)
-                {
-                    int k = order[j];
-                    for (int i = 0; i < d; i++)
-                    {
-                        newMean[i] += weights[j] * u[k][i];
-                        zw[i] += weights[j] * z[k][i];
-                    }
-                }
-                double norm = 0;
-                for (int i = 0; i < d; i++)
-                {
-                    ps[i] = (1 - cs) * ps[i] + Math.Sqrt(cs * (2 - cs) * muEff) * zw[i];
-                    norm += ps[i] * ps[i];
-                }
-                sigma *= Math.Exp(cs / ds * (Math.Sqrt(norm) / chiN - 1));
-                sigma = Math.Max(0.005, Math.Min(0.5, sigma));
-                mean = newMean;
-
-                // 世代の最良を確かめ直す
-                var top = gen[order[0]];
-                var confirmed = Evaluate(top.Values, options.ConfirmGames, confirmSeed, g, true);
-                history.Add(confirmed);
-                if (confirmed.Loss < best.Loss) best = confirmed;
-                options.Progress?.Invoke(new TuneProgress(g, options.Generations, confirmed.Loss, best.Loss, sigma, sim.GamesPlayed - startGames));
-            }
-            // 選択の偏りを避けるため、調整に使わなかった種で今の値と最良の候補を測り直す
-            ulong holdoutSeed = GameLog.Mix(options.Seed, 0x40D0);
-            var baseHold = Evaluate(baseline.Values, options.ConfirmGames, holdoutSeed, 0, true);
-            var bestHold = ReferenceEquals(best, baseline) ? baseHold : Evaluate(best.Values, options.ConfirmGames, holdoutSeed, best.Generation, true);
-            return new TuneResult(space, baseline, best, history, sim.GamesPlayed - startGames, baseHold, bestHold);
+                Rounds = options.Generations,
+                Budget = options.GamesPerCandidate,
+                ConfirmBudget = options.ConfirmGames,
+                Seed = options.Seed,
+                Progress = p => options.Progress?.Invoke(new TuneProgress(p.Round, p.Rounds, p.RoundBest, p.BestLoss, p.Step, sim.GamesPlayed - startGames)),
+            });
+            var best = run.Improved ? byTrial[run.Best.Key] : baseline;
+            if (bestHold == null) bestHold = baseHold;
+            return new TuneResult(space, baseline, best, history, sim.GamesPlayed - startGames, baseHold, bestHold, run.Algorithm);
         }
     }
 }
