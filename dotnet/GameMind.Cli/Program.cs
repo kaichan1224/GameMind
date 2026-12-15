@@ -41,6 +41,7 @@ namespace GameMind.Cli
             new ExportCommand(),
             new VerifyCommand(),
             new ExplainCommand(),
+            new BalanceCommand(),
         };
 
         private static int Main(string[] argv) => Run(argv);

@@ -39,15 +39,18 @@ namespace GameMind.Samples.CommandBattle
         /// <summary>勝者（−1 = 未決、0/1、2 = 時間切れ）。</summary>
         public int Winner = -1;
 
+        /// <summary>この対戦で使う数値の表（技・種類・属性の倍率）。複製と共有する（表は不変）。</summary>
+        public BattleTable Table = BattleTable.Default;
+
         public int Unit(int side, int member) => side * TeamSize + member;
 
         public int ActiveUnit(int side) => side * TeamSize + Active[side];
 
-        public SpeciesData SpeciesOf(int unit) => BattleData.Species[Species[unit]];
+        public SpeciesData SpeciesOf(int unit) => Table.Species[Species[unit]];
 
         public BattleState Copy()
         {
-            var s = new BattleState { Turn = Turn, Winner = Winner };
+            var s = new BattleState { Turn = Turn, Winner = Winner, Table = Table };
             Array.Copy(Species, s.Species, Species.Length);
             Array.Copy(Hp, s.Hp, Hp.Length);
             Array.Copy(Moves, s.Moves, Moves.Length);
@@ -102,10 +105,10 @@ namespace GameMind.Samples.CommandBattle
 
         public int PlayerCount => 2;
 
-        /// <summary>種類と技を指定してチームを作る。</summary>
-        public static BattleState Create(int[] species0, int[][] moves0, int[] species1, int[][] moves1)
+        /// <summary>種類と技を指定してチームを作る（table が null なら既定の表）。</summary>
+        public static BattleState Create(int[] species0, int[][] moves0, int[] species1, int[][] moves1, BattleTable table = null)
         {
-            var s = new BattleState();
+            var s = new BattleState { Table = table ?? BattleTable.Default };
             for (int m = 0; m < BattleState.TeamSize; m++)
             {
                 Init(s, s.Unit(0, m), species0[m], moves0[m]);
@@ -117,17 +120,18 @@ namespace GameMind.Samples.CommandBattle
         private static void Init(BattleState s, int unit, int species, int[] moves)
         {
             s.Species[unit] = species;
-            s.Hp[unit] = BattleData.Species[species].Hp;
+            s.Hp[unit] = s.Table.Species[species].Hp;
             for (int k = 0; k < BattleState.MoveSlots; k++) s.Moves[unit * BattleState.MoveSlots + k] = moves[k];
         }
 
         /// <summary>
         /// ランダムなチームを作る：種類は重複なしの 3 体、技は種類ごとの選ばれやすさ（<see cref="SpeciesData.MoveWeights"/>）に従って 4 つ。
+        /// table が null なら既定の表。
         /// </summary>
-        public static BattleState RandomBattle(IRng rng)
+        public static BattleState RandomBattle(IRng rng, BattleTable table = null)
         {
-            var s = new BattleState();
-            Span<int> order = stackalloc int[BattleData.Species.Length];
+            var s = new BattleState { Table = table ?? BattleTable.Default };
+            Span<int> order = stackalloc int[s.Table.Species.Length];
             for (int side = 0; side < 2; side++)
             {
                 for (int i = 0; i < order.Length; i++) order[i] = i;
@@ -137,17 +141,20 @@ namespace GameMind.Samples.CommandBattle
                     int u = s.Unit(side, m);
                     int sp = order[m];
                     s.Species[u] = sp;
-                    s.Hp[u] = BattleData.Species[sp].Hp;
-                    SampleMoveset(sp, rng, new Span<int>(s.Moves, u * BattleState.MoveSlots, BattleState.MoveSlots));
+                    s.Hp[u] = s.Table.Species[sp].Hp;
+                    SampleMoveset(s.Table, sp, rng, new Span<int>(s.Moves, u * BattleState.MoveSlots, BattleState.MoveSlots));
                 }
             }
             return s;
         }
 
-        /// <summary>種類 species の技構成を、選ばれやすさに比例して重複なしで 4 つ選ぶ。</summary>
-        public static void SampleMoveset(int species, IRng rng, Span<int> dest)
+        /// <summary>種類 species の技構成を、選ばれやすさに比例して重複なしで 4 つ選ぶ（既定の表）。</summary>
+        public static void SampleMoveset(int species, IRng rng, Span<int> dest) => SampleMoveset(BattleTable.Default, species, rng, dest);
+
+        /// <summary>表 table の種類 species の技構成を、選ばれやすさに比例して重複なしで 4 つ選ぶ。</summary>
+        public static void SampleMoveset(BattleTable table, int species, IRng rng, Span<int> dest)
         {
-            var data = BattleData.Species[species];
+            var data = table.Species[species];
             Span<float> w = stackalloc float[data.MovePool.Length];
             float total = 0f;
             for (int i = 0; i < w.Length; i++)
@@ -239,7 +246,7 @@ namespace GameMind.Samples.CommandBattle
                 p[GroupLow] = 1f;
                 return;
             }
-            var move = BattleData.Moves[s.Moves[s.ActiveUnit(side) * BattleState.MoveSlots + action]];
+            var move = s.Table.Moves[s.Moves[s.ActiveUnit(side) * BattleState.MoveSlots + action]];
             if (move.Kind != MoveKind.Damage)
             {
                 p[GroupLow] = 1f;
@@ -321,7 +328,7 @@ namespace GameMind.Samples.CommandBattle
         private static int Priority(BattleState s, int side, int action)
         {
             if (action >= SwitchBase) return 10;
-            return BattleData.Moves[s.Moves[s.ActiveUnit(side) * BattleState.MoveSlots + action]].Priority;
+            return s.Table.Moves[s.Moves[s.ActiveUnit(side) * BattleState.MoveSlots + action]].Priority;
         }
 
         private static void UseMove(BattleState s, int side, int slot, IRng rng, int group, IBattleLog log)
@@ -330,7 +337,7 @@ namespace GameMind.Samples.CommandBattle
             int target = s.ActiveUnit(1 - side);
             s.Revealed[user] |= (byte)(1 << slot);
             int moveId = s.Moves[user * BattleState.MoveSlots + slot];
-            var move = BattleData.Moves[moveId];
+            var move = s.Table.Moves[moveId];
             var us = s.SpeciesOf(user);
             log?.UsedMove(side, user, moveId);
             if (move.Kind == MoveKind.Heal)
@@ -360,11 +367,12 @@ namespace GameMind.Samples.CommandBattle
                 roll = group == GroupLow ? 0.85f + 0.075f * rng.NextFloat() : 0.925f + 0.075f * rng.NextFloat();
             }
             var ts = s.SpeciesOf(target);
-            float mult = BattleData.Effectiveness(move.Element, ts.Element);
-            if (move.Element == us.Element) mult *= 1.2f; // 同じ属性の技は少し強い
+            float eff = s.Table.Effectiveness(move.Element, ts.Element);
+            float mult = eff;
+            if (move.Element == us.Element) mult *= s.Table.SameElementBonus; // 同じ属性の技は少し強い
             int damage = Math.Max(1, (int)(move.Power * 0.5f * us.Attack / ts.Defense * mult * roll));
             s.Hp[target] = Math.Max(0, s.Hp[target] - damage);
-            log?.Damaged(side, target, damage, BattleData.Effectiveness(move.Element, ts.Element), s.Hp[target]);
+            log?.Damaged(side, target, damage, eff, s.Hp[target]);
         }
 
         public bool IsTerminal(BattleState s) => s.Winner >= 0;
@@ -494,7 +502,7 @@ namespace GameMind.Samples.CommandBattle
             {
                 int u = c.Unit(opp, m);
                 int species = c.Species[u];
-                var pool = BattleData.Species[species].MovePool;
+                var pool = c.Table.Species[species].MovePool;
                 int nk = 0;
                 for (int k = 0; k < BattleState.MoveSlots; k++)
                 {
@@ -529,7 +537,7 @@ namespace GameMind.Samples.CommandBattle
                 float d = BattleRules.TeamHpFraction(s, 0) - BattleRules.TeamHpFraction(s, 1);
                 var e0 = s.SpeciesOf(s.ActiveUnit(0)).Element;
                 var e1 = s.SpeciesOf(s.ActiveUnit(1)).Element;
-                float matchup = BattleData.Effectiveness(e0, e1) - BattleData.Effectiveness(e1, e0);
+                float matchup = s.Table.Effectiveness(e0, e1) - s.Table.Effectiveness(e1, e0);
                 v = (float)Math.Tanh(1.5f * d + 0.1f * matchup);
             }
             ctx.Values[0] = v;
@@ -561,13 +569,13 @@ namespace GameMind.Samples.CommandBattle
             float bestScore = float.NegativeInfinity;
             for (int k = 0; k < BattleState.MoveSlots; k++)
             {
-                var move = BattleData.Moves[s.Moves[user * BattleState.MoveSlots + k]];
+                var move = s.Table.Moves[s.Moves[user * BattleState.MoveSlots + k]];
                 float score;
                 if (move.Kind == MoveKind.Heal) score = low ? 1000f : -1f;
                 else
                 {
-                    score = move.Power * move.Accuracy * BattleData.Effectiveness(move.Element, ts.Element);
-                    if (move.Element == us.Element) score *= 1.2f;
+                    score = move.Power * move.Accuracy * s.Table.Effectiveness(move.Element, ts.Element);
+                    if (move.Element == us.Element) score *= s.Table.SameElementBonus;
                 }
                 if (score > bestScore)
                 {

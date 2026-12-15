@@ -166,6 +166,7 @@ namespace GameMind.Training
             cfg.ForcedPlayoutsK = 0f;
             cfg.FinalTemperature = 0f;
             cfg.MistakeRate = 0f;
+            cfg.TargetWinRate = null;
             cfg.ReuseTree = false;
             int pc = game.Rules.PlayerCount;
             int updated = 0;

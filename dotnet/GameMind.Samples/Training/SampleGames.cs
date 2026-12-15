@@ -247,6 +247,21 @@ namespace GameMind.Samples.Training
         private readonly IdentityActionSpace space = new IdentityActionSpace(7);
         private static readonly int[][] Teams = BuildTeams();
 
+        /// <summary>既定の表で作る。</summary>
+        public BattleGame()
+            : this(null)
+        {
+        }
+
+        /// <summary>数値の表 table で作る（null なら既定の表）。</summary>
+        public BattleGame(BattleTable table)
+        {
+            Table = table ?? BattleTable.Default;
+        }
+
+        /// <summary>対局で使う数値の表。<see cref="Configure"/> の "data" で差し替えられる。</summary>
+        public BattleTable Table { get; private set; }
+
         /// <inheritdoc />
         public override string Name => "battle";
 
@@ -266,19 +281,19 @@ namespace GameMind.Samples.Training
         public override int VariantCount => Teams.Length;
 
         /// <inheritdoc />
-        public override BattleState CreateInitialState(IRng rng) => BattleRules.RandomBattle(rng);
+        public override BattleState CreateInitialState(IRng rng) => BattleRules.RandomBattle(rng, Table);
 
         /// <inheritdoc />
         public override BattleState CreateInitialState(int variant, IRng rng)
         {
-            var s = BattleRules.RandomBattle(rng);
+            var s = BattleRules.RandomBattle(rng, Table);
             var team = Teams[variant % Teams.Length];
             for (int m = 0; m < BattleState.TeamSize; m++)
             {
                 int u = s.Unit(1, m);
                 s.Species[u] = team[m];
-                s.Hp[u] = BattleData.Species[team[m]].Hp;
-                BattleRules.SampleMoveset(team[m], rng, new Span<int>(s.Moves, u * BattleState.MoveSlots, BattleState.MoveSlots));
+                s.Hp[u] = Table.Species[team[m]].Hp;
+                BattleRules.SampleMoveset(Table, team[m], rng, new Span<int>(s.Moves, u * BattleState.MoveSlots, BattleState.MoveSlots));
             }
             return s;
         }
@@ -316,8 +331,17 @@ namespace GameMind.Samples.Training
         public static string ActionName(BattleState s, int side, int action)
         {
             if (action >= BattleRules.SwitchBase)
-                return "交代: " + BattleData.Species[s.Species[s.Unit(side, action - BattleRules.SwitchBase)]].Name;
-            return BattleData.Moves[s.Moves[s.ActiveUnit(side) * BattleState.MoveSlots + action]].Name;
+                return "交代: " + s.Table.Species[s.Species[s.Unit(side, action - BattleRules.SwitchBase)]].Name;
+            return s.Table.Moves[s.Moves[s.ActiveUnit(side) * BattleState.MoveSlots + action]].Name;
+        }
+
+        /// <summary>
+        /// 設定：<c>"data"</c> に数値の表（<see cref="BattleTableJson"/> の形、または <c>{"overrides": {"move.HeavyBlow.power": 90}}</c>）を書くと、それで対局する。
+        /// </summary>
+        public override void Configure(JsonValue settings)
+        {
+            var data = settings?.Get("data");
+            if (data != null && data.Kind != JsonKind.Null) Table = BattleTableJson.Read(data, Table);
         }
 
         /// <summary>反実仮想の候補：自分・相手の場に出ているユニットの HP を変える。</summary>
