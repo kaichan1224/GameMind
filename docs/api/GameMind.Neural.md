@@ -115,6 +115,8 @@ CRC-32（IEEE 802.3、多項式 0xEDB88320）。
 
 | メンバー | 説明 |
 | --- | --- |
+| `IGemmAccelerator Accelerator { get; set; }` | 大きな行列積を肩代わりする計算装置（GPU など）。null なら CPU だけで計算する（既定）。 積和の回数が `Gemm.AcceleratorThreshold` 以上の行列積だけを渡し、装置が断ったら（false を返したら）CPU で計算する。 ランタイムは装置の実装を持たない。.NET 専用の追加パッケージ（dotnet/GameMind.Gpu）が設定する。 |
+| `long AcceleratorThreshold { get; set; }` | この積和回数（M×K×N）以上の行列積を `Gemm.Accelerator` に渡す。転送の手間があるので、小さい行列積 （自己対戦の推論など）は CPU の方が速い。既定は 2^27（約 1.3 億）。Apple M2 の計測では 7,500 万（15×15 の畳み込み、 バッチ 16）でも CPU の方が速く、学習のミニバッチ（バッチ 128 で約 6 億）から GPU が速くなった。 |
 | `bool IsSimdAvailable { get; }` | この環境で SIMD が使えるか。 |
 | `int MaxDegreeOfParallelism { get; set; }` | 並列に使う最大スレッド数。1 なら並列化しない（自己対戦を複数スレッドで回すときなど）。 |
 | `long ParallelThreshold { get; set; }` | この積和回数（M×K×N）以上の行列積を並列化する。 |
@@ -182,6 +184,16 @@ IEEE 754 半精度（fp16）と float の変換。netstandard2.1 には System.H
 | --- | --- |
 | `static UInt16 FromFloat(float value)` | float を fp16 のビット列にする。 |
 | `static float ToFloat(UInt16 bits)` | fp16 のビット列を float にする。 |
+
+<a id="igemmaccelerator"></a>
+## interface IGemmAccelerator
+
+行列積を肩代わりする計算装置（GPU など）。`Gemm.Accelerator` に設定すると、大きな行列積がここに渡る。 配列はすべて行優先で、C[M,N] = (accumulate ? C : 0) + op(A) · op(B)。op(A) は transA なら A[K,M] の転置、そうでなければ A[M,K]。 op(B) は transB なら B[N,K] の転置、そうでなければ B[K,N]。範囲の検査は呼び出し側（`Gemm`）が済ませている。複数のスレッドから同時に呼ばれることがある（自己対戦のワーカー、Parallel.For）。実装はスレッド安全にする。 計算できないとき（装置が失われた、大きすぎる）は false を返せば CPU で計算する。
+
+| メンバー | 説明 |
+| --- | --- |
+| `string Name { get; }` | 装置の名前（ログ・表示用。例："Metal: Apple M2"）。 |
+| `bool TryMatMul(float[] a, int aOffset, bool transA, float[] b, int bOffset, bool transB, float[] c, int cOffset, int m, int k, int n, bool accumulate)` | 行列積を計算する。計算したら true、CPU に任せるなら false（c は変えない）。 |
 
 <a id="jsonkind"></a>
 ## enum JsonKind

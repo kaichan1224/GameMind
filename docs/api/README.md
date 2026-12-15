@@ -209,6 +209,7 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`GmmSaveOptions`](GameMind.Neural.md#gmmsaveoptions) — 保存の設定。
 - [`GradientClipping`](GameMind.Neural.md#gradientclipping) — 勾配のノルムに関する処理。
 - [`HalfPrecision`](GameMind.Neural.md#halfprecision) — IEEE 754 半精度（fp16）と float の変換。
+- [`IGemmAccelerator`](GameMind.Neural.md#igemmaccelerator) — 行列積を肩代わりする計算装置（GPU など）。
 - [`JsonKind`](GameMind.Neural.md#jsonkind) — JSON の値の種類。
 - [`JsonValue`](GameMind.Neural.md#jsonvalue) — 外部依存なしの最小の JSON 実装（.gmm のネットワーク構成用）。
 - [`LayerNormLayer`](GameMind.Neural.md#layernormlayer) — LayerNorm 層。

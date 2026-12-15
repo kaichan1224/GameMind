@@ -16,6 +16,7 @@
       <li><a href="index.html">解説</a></li>
       <li><a href="play.html">ブラウザで遊ぶ</a></li>
       <li><a href="tools.html" aria-current="page">使い方</a></li>
+      <li><a href="tune.html">モデルの調整</a></li>
       <li><a href="papers.html">論文サーベイ</a></li>
       <li><a href="todo.html">課題</a></li>
       <li><a href="https://github.com/kaichan1224/GameMind">GitHub ↗</a></li>
@@ -39,6 +40,7 @@
       <li><a href="#offline">offline</a> · <a href="#record">record</a> · <a href="#distill">distill</a></li>
       <li><a href="#balance">balance</a> · <a href="#optimize">optimize</a>（数値と組み合わせの探索）</li>
       <li><a href="#lanes">lanes</a></li>
+      <li><a href="tune.html">モデルの調整（network · progress · dashboard · models · accuracy · device）</a></li>
       <li><a href="#trouble">うまくいかないとき</a></li>
     </ol>
   </nav>
@@ -124,7 +126,14 @@ dotnet run --project GameMind.Cli -c Release -- --help</pre>
     <tr><td><a href="#export">export</a></td><td>量子化・検証データ付きで配布用の .gmm を書き出す</td></tr>
     <tr><td><a href="#verify">verify</a></td><td>.gmm の形式・推論照合・互換性を検査する</td></tr>
     <tr><td><a href="#explain">explain</a></td><td>局面を探索して理由を文章で出力する（反実仮想つき）</td></tr>
+    <tr><td><a href="tune.html#network">network</a></td><td>ネットの構成・パラメータ数・推論時間を確かめる（大きさの比較も）</td></tr>
+    <tr><td><a href="tune.html#progress">progress</a></td><td>学習などの途中経過と残り時間を表示する</td></tr>
+    <tr><td><a href="tune.html#dashboard">dashboard</a></td><td>学習の経過（強さ・損失・較正・モデルの台帳）を 1 枚の HTML にする</td></tr>
+    <tr><td><a href="tune.html#models">models</a></td><td>途中のモデルから最良を選んで best.gmm にする</td></tr>
+    <tr><td><a href="tune.html#accuracy">accuracy</a></td><td>検証用の対局で、手の一致率と勝率予測の精度を測る</td></tr>
+    <tr><td><a href="tune.html#gpu">device</a></td><td>GPU（Metal・CUDA）が使えるか・どれだけ速いかを確かめる</td></tr>
   </table></div>
+  <p>モデルの大きさを決め、学習を見守り、最良のモデルを選ぶまでの流れは<a href="tune.html">モデルの調整</a>にまとめています。どのコマンドにも <code>--device auto</code> を付けると、学習の大きな行列積を GPU で計算します（<a href="tune.html#gpu">GPU で学習する</a>）。</p>
 
   <h2 id="rules">ゲームの指定（--rules）</h2>
   <p>ほとんどのコマンドは <code>--rules</code> で対象のゲームを受け取ります。</p>
@@ -144,7 +153,9 @@ dotnet run --project GameMind.Cli -c Release -- --help</pre>
 
   <h2 id="train"><code>train</code>：自己対戦で学習する</h2>
 <pre>gamemind train --rules &lt;game&gt; --out &lt;dir&gt; [options]
-  --config &lt;train.json&gt;     パイプラインの設定（PipelineConfig の JSON。"network" にネットの構成も書ける）
+  --config &lt;train.json&gt;     パイプラインの設定（PipelineConfig の JSON。"network" にネットの構成も書ける。ゲームの既定に重なる）
+  --network &lt;spec&gt;          ネットの構成。ゲームの既定に重ねる。大きさの名前（tiny | small | medium | large）、
+                            JSON（例: {"size":"medium","blocks":8}）、または JSON ファイルのパス。gamemind network で確認できる
   --settings &lt;json&gt;         ゲームの設定（例: {"boardSize": 9}）
   --iterations &lt;n&gt;          反復数（既定 10。再開時は合計の反復数）
   --minutes &lt;m&gt;             この時間を超えたら反復の区切りで止める
@@ -154,11 +165,16 @@ dotnet run --project GameMind.Cli -c Release -- --help</pre>
   --fresh                   既存のチェックポイントを無視して最初から
   --eval-every &lt;n&gt;          n 反復ごとに純 MCTS（同じ探索回数）と対戦して記録（0 で無効）
   --eval-games &lt;n&gt; --eval-sims &lt;n&gt;
-出力: &lt;dir&gt;/checkpoint.ckpt, model.gmm（自己対戦用のネット）, train.log, metrics.jsonl, config.json</pre>
+  --snapshot-every &lt;n&gt;      n 反復ごとにモデルを &lt;dir&gt;/models/iter-NNNN.gmm に残し、成績を iter-NNNN.json に書く（0 で無効）
+  --validation &lt;logs.gmr&gt;   検証用の対局。評価・スナップショットの反復で、手の一致率と勝率予測の較正を測る
+  --progress &lt;seconds&gt;      途中経過（終わった数・経過時間・残り時間）を何秒ごとに標準エラーに書くか（既定 30、0 で書かない）
+  --progress-file &lt;path&gt;    途中経過を JSON ファイルにも書き直す（gamemind progress &lt;path&gt; で読める）
+出力: &lt;dir&gt;/checkpoint.ckpt, model.gmm（自己対戦用のネット）, train.log, metrics.jsonl, config.json, models/
+進捗とモデルの一覧は gamemind dashboard --run &lt;dir&gt; で HTML にできる</pre>
   <ol class="steps">
     <li>まず小さく試します：<code>gamemind train --rules tictactoe --out runs/ttt --iterations 3</code></li>
     <li>本番は時間で区切ると便利です：<code>gamemind train --rules gomoku --out runs/g9 --minutes 30 --eval-every 2</code>。止めても同じコマンドでチェックポイントから再開します。</li>
-    <li>進み具合は <code>runs/g9/train.log</code> と <code>metrics.jsonl</code>（損失・純 MCTS との対戦成績）で確認します。</li>
+    <li>進み具合は <code>gamemind progress runs/g9</code>（残り時間）と <code>gamemind dashboard --run runs/g9</code>（グラフ）で確認します。見方は<a href="tune.html">モデルの調整</a>にあります。</li>
   </ol>
 
   <h2 id="arena"><code>arena</code>：強さを比べる</h2>

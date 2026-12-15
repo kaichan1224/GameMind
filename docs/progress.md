@@ -19,5 +19,6 @@ GameMind の実装記録の索引です。各マイルストーンの詳細は `
 | — | Unity サンプル：レーン攻防とコマンドバトル（学習済みモデル・説明・WebGL） | 実装済み（未マージ） | [unity-games.md](progress/unity-games.md) |
 | — | Unity サンプル：五目並べの UI/UX と AI サポート（おすすめ・注意の印・予測・手の評価） | 実装済み（未マージ） | [gomoku-ux.md](progress/gomoku-ux.md) |
 | — | コード点検と修正（重大・中・軽微の指摘への対応） | 完了 | [code-review.md](progress/code-review.md) |
+| — | GPU 対応（Metal・CUDA の追加パッケージ、--device、gamemind device）とモデルの調整のガイド（tune.html） | 実装済み（CUDA は実機未確認） | [gpu.md](progress/gpu.md) |
 | — | バトルのバランス調整と面白さ（データの編集・レポート・自動調整・説明・接戦を狙う AI・Claude の案） | 完了 | [balance.md](progress/balance.md) |
 | — | 最適化の層（数値・組み合わせ・並び順の探索、beam / sa / ga / es / random）と手のビームサーチ | 完了 | [optimization.md](progress/optimization.md) |
