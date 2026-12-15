@@ -9,13 +9,20 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 
 - [`ActionBuffer<T>`](GameMind.md#actionbuffer-t) — 探索のホットパスで使い回す可変長バッファ。
 - [`ActionStats<TAction>`](GameMind.md#actionstats-taction) — ルートでのある行動の統計。
+- [`AdaptiveDifficulty`](GameMind.md#adaptivedifficulty) — 勝敗に合わせて難易度を動かす（動的難易度調整）。
 - [`BatchingEvaluator<TState, TAction>`](GameMind.md#batchingevaluator-tstate-taction) — 複数スレッドからの評価要求をまとめて 1 回の `IBatchEvaluator.EvaluateBatch` にする評価キュー。
+- [`BeamOpponentModel`](GameMind.md#beamopponentmodel) — ビームサーチで、自分以外のプレイヤーの手をどう決めるか。
+- [`BeamSearch<TState, TAction, TRules, TEval>`](GameMind.md#beamsearch-tstate-taction-trules-teval) — ビームサーチ：自分の手で枝分かれし、各深さで評価器の価値の高い上位 `BeamSearchConfig.Width` 局面だけを残して読み進める。
+- [`BeamSearchAgent<TState, TAction>`](GameMind.md#beamsearchagent-tstate-taction) — インターフェース経由でルールと評価器を受け取る、ビームサーチのエージェント。
+- [`BeamSearchConfig`](GameMind.md#beamsearchconfig) — ビームサーチの設定。
 - [`ChanceOutcome`](GameMind.md#chanceoutcome) — チャンス（乱数）結果の 1 つ。
+- [`ChanceOutcomeStats`](GameMind.md#chanceoutcomestats) — ある手の直後の乱数の結果（グループ）1 つの統計。
 - [`Difficulty`](GameMind.md#difficulty) — 難易度：シミュレーション数・最終手の温度・方策ノイズ・意図的なミス率を 1 つにまとめた設定（FR-12）。
 - [`EncoderShape`](GameMind.md#encodershape) — 状態エンコーダの出力の形。
 - [`EncoderShapeKind`](GameMind.md#encodershapekind) — エンコーダが出力する入力の形の種類。
 - [`EvaluationContext<TAction>`](GameMind.md#evaluationcontext-taction) — 評価器への入出力。
 - [`FinalActionSelection`](GameMind.md#finalactionselection) — 温度 0 のときの最終手の選び方。
+- [`IActionSampler<TState, TAction>`](GameMind.md#iactionsampler-tstate-taction) — 連続値（または非常に多い）の行動空間のための拡張インターフェース（任意）。
 - [`IActionSpace<TAction>`](GameMind.md#iactionspace-taction) — 行動と方策ヘッドの出力位置の対応。
 - [`IBatchEvaluator<TState, TAction>`](GameMind.md#ibatchevaluator-tstate-taction) — 複数の葉をまとめて評価できる評価器。
 - [`IBeliefModel<TState>`](GameMind.md#ibeliefmodel-tstate) — 信念モデル：観測者から見えない情報を「もっともらしく」サンプリングする。
@@ -23,8 +30,11 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`IEvaluator<TState, TAction>`](GameMind.md#ievaluator-tstate-taction) — 探索の葉で局面を評価する差し替え点。
 - [`IGameRules<TState, TAction>`](GameMind.md#igamerules-tstate-taction) — ゲームのルール。
 - [`IInfoSetKey<TState>`](GameMind.md#iinfosetkey-tstate) — 情報集合（プレイヤーから見て区別できない局面の集まり）の識別子を返す拡張インターフェース。
+- [`IPlayerChanceOutcomes`](GameMind.md#iplayerchanceoutcomes) — 同時手番のゲームで、乱数結果の識別子（`ChanceOutcome.Key`）が複数のプレイヤーの結果を合わせたものになっているとき、 その中の「あるプレイヤー自身の行動の結果」を取り出す（例：両者の命中・外れを合わせた結果から、自分の技の命中・外れだけ）。
 - [`IRng`](GameMind.md#irng) — GameMind 全体で使う乱数源。
 - [`IRolloutPolicy<TState, TAction>`](GameMind.md#irolloutpolicy-tstate-taction) — ロールアウトで使う行動の選び方。
+- [`IRuleExtensionSource`](GameMind.md#iruleextensionsource) — ルールのデコレータ（別のルールを包んで一部の振る舞いを変えるルール）が、中のルールの拡張インターフェース （`IStateHasher`・`IChanceOutcomes`・`ISolverHints` など）を 探索に見せるためのインターフェース。
+- [`ISearchAgent<TState, TAction>`](GameMind.md#isearchagent-tstate-taction) — 局面から手を選ぶ探索の共通の窓口（MCTS・ビームサーチなど）。
 - [`ISolverHints<TState, TAction>`](GameMind.md#isolverhints-tstate-taction) — MCTS-Solver を助ける拡張インターフェース（任意）。
 - [`IStateEncoder<TState>`](GameMind.md#istateencoder-tstate) — 状態をニューラルネットの入力に変換する（学習するときだけ実装する）。
 - [`IStateHasher<TState>`](GameMind.md#istatehasher-tstate) — 局面のハッシュ（Zobrist ハッシュなど）を返す拡張インターフェース。
@@ -36,9 +46,12 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`PlayerPolicy<TAction>`](GameMind.md#playerpolicy-taction) — あるプレイヤーのルートでの方策（同時手番では相手の予測方策にもなる）。
 - [`ProofStatus`](GameMind.md#proofstatus) — MCTS-Solver による証明の状態（その手を選んだプレイヤーから見た結果）。
 - [`PvStep<TAction>`](GameMind.md#pvstep-taction) — 想定進行の 1 手。
+- [`RealtimeController<TState, TAction>`](GameMind.md#realtimecontroller-tstate-taction) — 連続時間のゲーム向けの、毎フレーム呼ぶ思考器。
+- [`RealtimeOptions`](GameMind.md#realtimeoptions) — `RealtimeController` の設定。
 - [`RngExtensions`](GameMind.md#rngextensions) — 乱数から各種分布をサンプリングする補助関数。
 - [`RolloutEvaluator<TState, TAction>`](GameMind.md#rolloutevaluator-tstate-taction) — 終局（または上限手数）まで行動を選んで進め、その報酬を価値とする評価器。
 - [`RootParallelMcts<TState, TAction, TRules, TEval>`](GameMind.md#rootparallelmcts-tstate-taction-trules-teval) — ルート並列 MCTS：スレッドごとに独立した木（`Mcts`）を別のシードで探索し、 最後にルートの統計を合算する（Cazenave ほか 2007、Foul Play）。
+- [`RuleExtensions`](GameMind.md#ruleextensions) — ルールの拡張インターフェースを探す補助関数。
 - [`RulesValidator`](GameMind.md#rulesvalidator) — 利用者の `IGameRules` 実装を、ランダム対局で自動検査する。
 - [`SearchBudget`](GameMind.md#searchbudget) — 探索に使える予算。
 - [`SearchConfig`](GameMind.md#searchconfig) — MCTS の設定。
@@ -54,6 +67,44 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`ValidatorOptions`](GameMind.md#validatoroptions) — `RulesValidator` の設定。
 - [`Xoshiro256`](GameMind.md#xoshiro256) — xoshiro256** による高速で高品質な乱数。
 
+## [GameMind.Balance](GameMind.Balance.md)
+
+- [`ActionUsage`](GameMind.Balance.md#actionusage) — 行動 1 つの使用回数。
+- [`BalanceExplorer<TState, TAction>`](GameMind.Balance.md#balanceexplorer-tstate-taction) — 数値の空間を調べる道具：感度（1 つずつ動かす）、境界（指標がしきい値をまたぐ値）、MAP-Elites（性格の違う良い案を集める）、 候補の比較（LLM などが出した案の検証）。
+- [`BalanceIssue`](GameMind.Balance.md#balanceissue) — 自動で見つけた問題点 1 つ。
+- [`BalanceIssueKind`](GameMind.Balance.md#balanceissuekind) — 問題点の種類（並びは重要度の順）。
+- [`BalanceJson`](GameMind.Balance.md#balancejson) — 人が編集しやすい JSON の書き出し（インデントつき。短い配列・オブジェクトは 1 行にまとめる）。
+- [`BalanceMath`](GameMind.Balance.md#balancemath) — バランスの集計に使う統計の道具（区間推定・Bradley–Terry・ナッシュ均衡・相性の分解）。
+- [`BalanceMetrics`](GameMind.Balance.md#balancemetrics) — レポートの指標を名前で読む。
+- [`BalanceObjective`](GameMind.Balance.md#balanceobjective) — 「良いバランス」の定義：レポートの指標と目標のずれを罰にした重みつきの和（小さいほど良い）。
+- [`BalanceParameter`](GameMind.Balance.md#balanceparameter) — 調整してよい数値 1 つ（名前・範囲・今の値・整数か・意味）。
+- [`BalancePlayer`](GameMind.Balance.md#balanceplayer) — 対局させる AI 1 人分の設定（名前と難易度）。
+- [`BalanceReport`](GameMind.Balance.md#balancereport) — バランスのレポート：公平さ（席・選択肢ごとの得点、相性、均衡）、面白さ（揺れ・逆転・選択の重さ）、腕前の差、 それに自動で見つけた問題点。
+- [`BalanceRunConfig`](GameMind.Balance.md#balancerunconfig) — バランスを測る対局の設定。
+- [`BalanceSimulator<TState, TAction>`](GameMind.Balance.md#balancesimulator-tstate-taction) — バランスを測る対局を回す。
+- [`BalanceSurrogate`](GameMind.Balance.md#balancesurrogate) — 代理モデル：評価済みの候補（数値の組 → 指標）に 2 次の多項式（項目数が少なければ 2 項の積も）をリッジ回帰で当てはめる。
+- [`BalanceThresholds`](GameMind.Balance.md#balancethresholds) — 問題点を見つけるしきい値。
+- [`BalanceTuner<TState, TAction>`](GameMind.Balance.md#balancetuner-tstate-taction) — 数値の自動調整：`Optimization.NoisyOptimizer` でアルゴリズム（`Balance.TunerOptions.Algorithm`、既定は進化戦略）を回し、 目的関数（`Balance.BalanceObjective`）を小さくする。
+- [`BoundaryResult`](GameMind.Balance.md#boundaryresult) — 境界の探索の結果。
+- [`Contribution`](GameMind.Balance.md#contribution) — 数値の寄与（代理モデルの Shapley 値）。
+- [`EliteCell`](GameMind.Balance.md#elitecell) — MAP-Elites の格子の 1 マス。
+- [`EvaluatedCandidate`](GameMind.Balance.md#evaluatedcandidate) — 評価した候補 1 つ（調整した空間の値・目的関数の値・レポート）。
+- [`FunMetrics`](GameMind.Balance.md#funmetrics) — 面白さの指標（対局中の推定勝率の推移と、探索の手の分布から計算する）。
+- [`IBalanceData`](GameMind.Balance.md#ibalancedata) — 数値をファイルで編集できる対象。
+- [`IBalanceSubject<TState, TAction>`](GameMind.Balance.md#ibalancesubject-tstate-taction) — バランス調整の対象になるゲーム。
+- [`MatchRecord`](GameMind.Balance.md#matchrecord) — 1 局の記録（バランスの指標の材料）。
+- [`ObjectiveResult`](GameMind.Balance.md#objectiveresult) — 目的関数の値（小さいほど良い）と内訳。
+- [`ObjectiveTerm`](GameMind.Balance.md#objectiveterm) — 目的関数の項 1 つの値。
+- [`OptionStats`](GameMind.Balance.md#optionstats) — 選択肢（キャラクター・デッキなど）1 つの集計。
+- [`ParameterChange`](GameMind.Balance.md#parameterchange) — 数値の変更 1 つ。
+- [`ParameterSpace`](GameMind.Balance.md#parameterspace) — 調整してよい数値の集まり。
+- [`PlainBalanceSubject<TState, TAction>`](GameMind.Balance.md#plainbalancesubject-tstate-taction) — 数値を持たないゲームをそのまま対象にする（公平さと面白さの測定だけに使う）。
+- [`ScoreEstimate`](GameMind.Balance.md#scoreestimate) — 得点の平均と 95% 区間。
+- [`SensitivityEntry`](GameMind.Balance.md#sensitivityentry) — 数値 1 つを動かしたときの指標の変化。
+- [`TuneProgress`](GameMind.Balance.md#tuneprogress) — 自動調整の途中経過。
+- [`TuneResult`](GameMind.Balance.md#tuneresult) — 自動調整の結果。
+- [`TunerOptions`](GameMind.Balance.md#tuneroptions) — 自動調整の設定。
+
 ## [GameMind.Explainability](GameMind.Explainability.md)
 
 - [`ActionInsight<TAction>`](GameMind.Explainability.md#actioninsight-taction) — ある手の探索統計を、説明に使いやすい形にしたもの。
@@ -61,20 +112,31 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`Assessment`](GameMind.Explainability.md#assessment) — 形勢の大まかな区分（視点プレイヤーから見た推定勝率による）。
 - [`AttentionRollout`](GameMind.Explainability.md#attentionrollout) — 階層 2：Attention Rollout（Abnar & Zuidema 2020）。
 - [`AttentionRolloutResult`](GameMind.Explainability.md#attentionrolloutresult) — Attention Rollout の結果。
+- [`AttributionChecks`](GameMind.Explainability.md#attributionchecks) — 寄与（特徴の重要度）の健全性チェック。
 - [`AttributionResult`](GameMind.Explainability.md#attributionresult) — 特徴の帰属（IG・Shapley）の結果。
 - [`Baselines`](GameMind.Explainability.md#baselines) — 基準点（ベースライン）の作成補助。
+- [`Concept`](GameMind.Explainability.md#concept) — `IConcept` の作成補助。
+- [`ConceptInsight`](GameMind.Explainability.md#conceptinsight) — ある局面で、概念がどれだけ効いているか。
+- [`ConceptProbe<TState>`](GameMind.Explainability.md#conceptprobe-tstate) — 学習済みの概念プローブ：ネットの胴体の特徴から、概念が成り立つかを当てる線形分類器（ロジスティック回帰）。
+- [`ConceptProbes`](GameMind.Explainability.md#conceptprobes) — 概念による説明（概念プローブ）。
+- [`ContrastiveExplainer`](GameMind.Explainability.md#contrastiveexplainer) — 対比の説明を作る。
+- [`ContrastiveExplanation<TAction>`](GameMind.Explainability.md#contrastiveexplanation-taction) — 対比の説明：「なぜ（相手やユーザーが考えた）Y ではなく X なのか」。
 - [`Counterfactual`](GameMind.Explainability.md#counterfactual) — 反実仮想の作成補助。
 - [`Counterfactual<TState, TAction>`](GameMind.Explainability.md#counterfactual-tstate-taction) — 階層 3：反実仮想。
 - [`CounterfactualReport<TAction>`](GameMind.Explainability.md#counterfactualreport-taction) — 複数の仮定をまとめて試した結果。
 - [`CounterfactualResult<TAction>`](GameMind.Explainability.md#counterfactualresult-taction) — 1 つの仮定について、元の探索と書き換え後の探索を比べた結果。
+- [`CounterfactualThreshold<TAction>`](GameMind.Explainability.md#counterfactualthreshold-taction) — 境目探索（`Counterfactual.FindThreshold`）の結果。
+- [`DeletionResult`](GameMind.Explainability.md#deletionresult) — `AttributionChecks.Deletion` の結果。
 - [`EnglishExplanationFormatter<TAction>`](GameMind.Explainability.md#englishexplanationformatter-taction) — 英語の文章化。
 - [`ExplainerOptions`](GameMind.Explainability.md#explaineroptions) — `SearchExplainer` の閾値。
 - [`Explanation<TAction>`](GameMind.Explainability.md#explanation-taction) — 探索結果の説明（階層 1）。
 - [`ExplanationFormatterBase<TAction>`](GameMind.Explainability.md#explanationformatterbase-taction) — 文章化の共通部分：行動名・プレイヤー名の差し込みと、数値の丸め。
 - [`FeatureGroups`](GameMind.Explainability.md#featuregroups) — 特徴のグループ化（例：盤面の 1 マス = チャンネル数個の特徴、ユニット 1 体 = トークン 1 個）。
+- [`FoilReason`](GameMind.Explainability.md#foilreason) — 「なぜ Y ではないのか」の主な理由。
 - [`HeadFusion`](GameMind.Explainability.md#headfusion) — 注意ヘッドの統合の方法。
 - [`Hypothesis<TState>`](GameMind.Explainability.md#hypothesis-tstate) — 反実仮想の 1 つの仮定：名前と、局面の書き換え。
 - [`IActionNamer<TAction>`](GameMind.Explainability.md#iactionnamer-taction) — 行動の表示名をゲーム側から差し込む口（例：スロット番号 → 「炎魔法」、マス → 「H8」）。
+- [`IConcept<TState>`](GameMind.Explainability.md#iconcept-tstate) — ゲームの概念（「相手が瀕死」「四がある」「相性で有利」など）。
 - [`IDifferentiableFunction`](GameMind.Explainability.md#idifferentiablefunction) — 勾配も返せるスカラー関数。
 - [`IExplanationFormatter<TAction>`](GameMind.Explainability.md#iexplanationformatter-taction) — 説明（構造化データ）を文章にする。
 - [`IntegratedGradients`](GameMind.Explainability.md#integratedgradients) — 階層 2：Integrated Gradients（Sundararajan ほか 2017）。
@@ -84,14 +146,52 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`IPlayerNamer`](GameMind.Explainability.md#iplayernamer) — プレイヤー（席）の表示名をゲーム側から差し込む口。
 - [`IScalarFunction`](GameMind.Explainability.md#iscalarfunction) — 説明の対象になるスカラー関数 f(x)（ネットの価値、ロジット、任意の評価関数など）。
 - [`JapaneseExplanationFormatter<TAction>`](GameMind.Explainability.md#japaneseexplanationformatter-taction) — 日本語の文章化。
+- [`JapaneseNameSpacing`](GameMind.Explainability.md#japanesenamespacing) — 日本語の文章での、行動名と前後の文字の区切り方。
+- [`ModelRandomizationResult`](GameMind.Explainability.md#modelrandomizationresult) — `AttributionChecks.ModelRandomization` の結果。
 - [`NetworkFunction`](GameMind.Explainability.md#networkfunction) — ネットワークの 1 つの出力を、入力（符号化した局面 1 件）のスカラー関数として扱う。
 - [`NetworkTargetKind`](GameMind.Explainability.md#networktargetkind) — ネットのどの出力を説明するか。
 - [`OpponentPrediction<TAction>`](GameMind.Explainability.md#opponentprediction-taction) — あるプレイヤー（同時手番の相手）の予測方策。
 - [`PlayerNamer`](GameMind.Explainability.md#playernamer) — `IPlayerNamer` の作成補助。
 - [`PredictedAction<TAction>`](GameMind.Explainability.md#predictedaction-taction) — 相手の予測方策の 1 手。
+- [`ProbeSample<TState>`](GameMind.Explainability.md#probesample-tstate) — プローブを学習する局面 1 つ（局面と、どのプレイヤーから見るか）。
+- [`RandomizationStep`](GameMind.Explainability.md#randomizationstep) — モデルのランダム化の 1 段：ここまでの層をランダムにしたときの寄与と、元の寄与の順位相関。
+- [`SampledWorld<TState, TAction>`](GameMind.Explainability.md#sampledworld-tstate-taction) — 見えない情報を 1 通りに仮定した「世界」での探索結果。
 - [`ScalarFunction`](GameMind.Explainability.md#scalarfunction) — 関数から `IScalarFunction` を作る補助。
 - [`SearchExplainer`](GameMind.Explainability.md#searchexplainer) — 階層 1：探索の説明。
 - [`ShapleyValues`](GameMind.Explainability.md#shapleyvalues) — 階層 2：Shapley 値。
+- [`WorldSampling<TState, TAction>`](GameMind.Explainability.md#worldsampling-tstate-taction) — 見えない情報（相手の手札・技など）への依存を説明する。
+- [`WorldSamplingReport<TState, TAction>`](GameMind.Explainability.md#worldsamplingreport-tstate-taction) — `WorldSampling` の結果：見えない情報をいくつかの世界に決めて読み直したとき、判断がどれだけ揃うか。
+- [`WorldVote<TAction>`](GameMind.Explainability.md#worldvote-taction) — ある手が何通りの世界で最善だったか。
+
+## [GameMind.Llm](GameMind.Llm.md)
+
+- [`AdvisedRules<TState, TAction>`](GameMind.Llm.md#advisedrules-tstate-taction) — ルールのデコレータ：`Llm.LlmAdviceStore` にある助言の手（LLM の提案を含む）を、 `IActionSampler` の候補の先頭に加える。
+- [`BalanceProposal`](GameMind.Llm.md#balanceproposal) — LLM が出した調整案 1 つ（検証前）。
+- [`CachingLlmClient`](GameMind.Llm.md#cachingllmclient) — 応答をキャッシュする `Llm.ILlmClient` のデコレータ。
+- [`IActionCodec<TState, TAction>`](GameMind.Llm.md#iactioncodec-tstate-taction) — 局面と行動を LLM 向けの文章にする（ゲームごとに実装する）。
+- [`ILlmClient`](GameMind.Llm.md#illmclient) — LLM の窓口。
+- [`ILlmClientIdentity`](GameMind.Llm.md#illmclientidentity) — LLM クライアントの識別子（任意の拡張）。
+- [`LlmActionAdvisor<TState, TAction>`](GameMind.Llm.md#llmactionadvisor-tstate-taction) — LLM に局面と候補の手を見せ、有望な手への重みと新しい候補の提案を受け取る。
+- [`LlmAdvice<TAction>`](GameMind.Llm.md#llmadvice-taction) — LLM の助言：候補への重みと、候補になかった提案の手。
+- [`LlmAdviceStore<TState, TAction>`](GameMind.Llm.md#llmadvicestore-tstate-taction) — 局面ごとの助言の置き場。
+- [`LlmBalanceAdvisor`](GameMind.Llm.md#llmbalanceadvisor) — バランスの調整案を LLM に出させる（RuleSmith 型の分担：LLM は仮説と説明、検証は対局のシミュレーション）。
+- [`LlmException`](GameMind.Llm.md#llmexception) — LLM の呼び出し・応答の解析の失敗。
+- [`LlmFacts`](GameMind.Llm.md#llmfacts) — 説明の追加の事実（LLM に渡す JSON）を作る。
+- [`LlmJson`](GameMind.Llm.md#llmjson) — LLM の応答から JSON を取り出す補助。
+- [`LlmNarrator<TAction>`](GameMind.Llm.md#llmnarrator-taction) — 探索の説明（`Explanation`）を、LLM で自然な実況・解説の文章にする。
+- [`LlmPriorEvaluator<TState, TAction>`](GameMind.Llm.md#llmpriorevaluator-tstate-taction) — 評価器のデコレータ：`Llm.LlmAdviceStore` に助言がある局面では、事前確率を p = (1 − w)·p_評価器 + w·p_LLM に置き換える。
+- [`LlmQuestionAnswerer<TState, TAction>`](GameMind.Llm.md#llmquestionanswerer-tstate-taction) — 対話型の説明：AI の手についてのユーザーの質問（「なぜ右上じゃないの？」「運次第？」）に答える。
+- [`LlmRequest`](GameMind.Llm.md#llmrequest) — LLM への 1 回の要求。
+- [`LlmResponse`](GameMind.Llm.md#llmresponse) — LLM の応答。
+- [`LlmStrategist`](GameMind.Llm.md#llmstrategist) — 遅い層の方針決定：数秒〜数十秒ごと（ゲーム内の時間で）に局面の要約を LLM に渡し、`Llm.StrategySchema` の数値を決めさせる。
+- [`NarrationCheck`](GameMind.Llm.md#narrationcheck) — `Llm.NarrationVerifier` の照合結果。
+- [`NarrationVerifier`](GameMind.Llm.md#narrationverifier) — LLM が書いた解説を、渡した事実（JSON）と照合する。
+- [`QuestionAnswer<TAction>`](GameMind.Llm.md#questionanswer-taction) — 質問への答え。
+- [`QuestionKind`](GameMind.Llm.md#questionkind) — 説明への質問の種類。
+- [`StrategyDirective`](GameMind.Llm.md#strategydirective) — 決まった方針（不変）。
+- [`StrategyParameter`](GameMind.Llm.md#strategyparameter) — 方針のパラメータ 1 つ（名前・範囲・既定値・意味）。
+- [`StrategySchema`](GameMind.Llm.md#strategyschema) — LLM に決めさせる方針の定義。
+- [`WeightedAction<TAction>`](GameMind.Llm.md#weightedaction-taction) — 重みつきの行動。
 
 ## [GameMind.Neural](GameMind.Neural.md)
 
@@ -109,6 +209,7 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`GmmSaveOptions`](GameMind.Neural.md#gmmsaveoptions) — 保存の設定。
 - [`GradientClipping`](GameMind.Neural.md#gradientclipping) — 勾配のノルムに関する処理。
 - [`HalfPrecision`](GameMind.Neural.md#halfprecision) — IEEE 754 半精度（fp16）と float の変換。
+- [`IGemmAccelerator`](GameMind.Neural.md#igemmaccelerator) — 行列積を肩代わりする計算装置（GPU など）。
 - [`JsonKind`](GameMind.Neural.md#jsonkind) — JSON の値の種類。
 - [`JsonValue`](GameMind.Neural.md#jsonvalue) — 外部依存なしの最小の JSON 実装（.gmm のネットワーク構成用）。
 - [`LayerNormLayer`](GameMind.Neural.md#layernormlayer) — LayerNorm 層。
@@ -129,6 +230,7 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`Parameter`](GameMind.Neural.md#parameter) — 学習するパラメータ。
 - [`ParameterKind`](GameMind.Neural.md#parameterkind) — パラメータの種類。
 - [`ParameterStore`](GameMind.Neural.md#parameterstore) — 層を組み立てるときにパラメータを作って登録する入れ物。
+- [`PolicyHeadKind`](GameMind.Neural.md#policyheadkind) — 方策ヘッドの形式。
 - [`ResConvBlock`](GameMind.Neural.md#resconvblock) — 畳み込みの Pre-Norm 残差ブロック：x + conv2(GELU(norm2(h)))、h = conv1(GELU(norm1(x)))。
 - [`ResMlpBlock`](GameMind.Neural.md#resmlpblock) — ResMLP の Pre-Norm 残差ブロック：x + fc2(GELU(fc1(LayerNorm(x))))。
 - [`RmsNormLayer`](GameMind.Neural.md#rmsnormlayer) — RMSNorm 層。
@@ -142,10 +244,37 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`ValueHeadKind`](GameMind.Neural.md#valueheadkind) — 価値ヘッドの形式。
 - [`WeightPrecision`](GameMind.Neural.md#weightprecision) — 重みの保存精度。
 
+## [GameMind.Optimization](GameMind.Optimization.md)
+
+- [`CombinationSpace`](GameMind.Optimization.md#combinationspace) — 品目の組み合わせの空間：N 種類の品目から、合計 `Optimization.CombinationSpace.Size` 個を、品目ごとの上限の枚数まで選ぶ （パーティの編成、デッキ、装備の組み合わせなど）。
+- [`DelegateObjective<T>`](GameMind.Optimization.md#delegateobjective-t) — 関数から作る目的関数。
+- [`Dimension`](GameMind.Optimization.md#dimension) — 数値の組の 1 項目（名前・範囲・出発点・整数か）。
+- [`EvaluationRequest`](GameMind.Optimization.md#evaluationrequest) — 評価の依頼。
+- [`EvolutionStrategy`](GameMind.Optimization.md#evolutionstrategy) — 進化戦略（重み付き組み換えの (μ/μ_w, λ)-ES と累積ステップ幅調整 CSA）。
+- [`GeneticAlgorithm<T>`](GameMind.Optimization.md#geneticalgorithm-t) — 遺伝的アルゴリズム：集団 `Optimization.OptimizerSettings.Population` 個を毎回評価し、上位 `Optimization.OptimizerSettings.Elites` 個をそのまま残し、 残りをトーナメント選択した親の交叉（確率 `Optimization.OptimizerSettings.CrossoverRate`）と突然変異で作る。
+- [`IObjective<T>`](GameMind.Optimization.md#iobjective-t) — 目的関数（小さいほど良い）。
+- [`IOptimizer<T>`](GameMind.Optimization.md#ioptimizer-t) — 最適化のアルゴリズム（ask / tell 形式）。
+- [`ISearchSpace<T>`](GameMind.Optimization.md#isearchspace-t) — 探索する候補の空間。
+- [`LocalBeamSearch<T>`](GameMind.Optimization.md#localbeamsearch-t) — 局所ビームサーチ：上位 `Optimization.OptimizerSettings.BeamWidth` 個の候補を残し、それぞれから `Optimization.OptimizerSettings.Expansions` 個の近傍を作って、残した候補と一緒に同じ種で比べ、また上位を残す。
+- [`NoisyOptimizer`](GameMind.Optimization.md#noisyoptimizer) — 結果がぶれる目的関数（対局のシミュレーション）を、アルゴリズムを差し替えて最適化する。
+- [`OptimizationOptions`](GameMind.Optimization.md#optimizationoptions) — 最適化の回し方の設定。
+- [`OptimizationProgress`](GameMind.Optimization.md#optimizationprogress) — 途中経過。
+- [`OptimizationResult<T>`](GameMind.Optimization.md#optimizationresult-t) — 最適化の結果。
+- [`Optimizers`](GameMind.Optimization.md#optimizers) — 名前からアルゴリズムを作る。
+- [`OptimizerSettings`](GameMind.Optimization.md#optimizersettings) — アルゴリズムの設定（使う項目はアルゴリズムによる）。
+- [`PermutationSpace`](GameMind.Optimization.md#permutationspace) — 並び順の空間：0〜N−1 の順列（行動の順番、ステージの並び、ビルド順など）。
+- [`RandomSearch<T>`](GameMind.Optimization.md#randomsearch-t) — ランダムサーチ：毎回 `Optimization.OptimizerSettings.Population` 個を空間から選ぶ。
+- [`SeedMix`](GameMind.Optimization.md#seedmix) — 種（シード）の混ぜ合わせ。
+- [`SimulatedAnnealing<T>`](GameMind.Optimization.md#simulatedannealing-t) — 焼きなまし法：今の候補とその近傍を同じ種で比べ、近傍の最良が良ければ移り、悪くても確率 exp(−差 / 温度) で移る。
+- [`Trial<T>`](GameMind.Optimization.md#trial-t) — 評価 1 回の記録。
+- [`TrialKind`](GameMind.Optimization.md#trialkind) — 評価の種類。
+- [`VectorSpace`](GameMind.Optimization.md#vectorspace) — 数値の組の空間（候補は `double[]`、`Optimization.VectorSpace.Dimensions` と同じ並び）。
+
 ## [GameMind.Training](GameMind.Training.md)
 
 - [`AlphaZeroPipeline<TState, TAction>`](GameMind.Training.md#alphazeropipeline-tstate-taction) — 自己対戦学習（Gumbel AlphaZero 型）のパイプライン。
 - [`Arena<TState, TAction>`](GameMind.Training.md#arena-tstate-taction) — 2 つのモデルを対戦させて成績を出す（席を交互に入れ替える）。
+- [`CalibrationBin`](GameMind.Training.md#calibrationbin) — 勝率予測の較正表の 1 行（予測した勝率の区間ごとの、実際の勝率）。
 - [`DistillConfig`](GameMind.Training.md#distillconfig) — 蒸留の設定。
 - [`Distiller`](GameMind.Training.md#distiller) — 知識蒸留：大きな教師ネットの方策（温度付き）と価値を、小さな生徒ネットに学習させる（M3 の `Losses.Distillation`）。
 - [`DistillReport`](GameMind.Training.md#distillreport) — 蒸留の結果。
@@ -173,6 +302,8 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`MatchResult`](GameMind.Training.md#matchresult) — 対戦の成績（モデル A から見た勝ち・引き分け・負け）。
 - [`Metrics`](GameMind.Training.md#metrics) — ネットの評価の補助（手の一致率・価値の予測）。
 - [`Metrics.OutputCallback`](GameMind.Training.md#metrics-outputcallback) — 出力を受け取るコールバック（サンプルの番号・方策のロジット・視点の価値）。
+- [`ModelAccuracy`](GameMind.Training.md#modelaccuracy) — ネットの精度を検証用の対局で測る。
+- [`ModelAccuracyReport`](GameMind.Training.md#modelaccuracyreport) — 検証用の対局（.gmr）に対するネットの精度。
 - [`NetworkTrainer`](GameMind.Training.md#networktrainer) — リプレイバッファからミニバッチを作ってネットを学習する。
 - [`OfflineConfig`](GameMind.Training.md#offlineconfig) — オフライン学習の設定。
 - [`OfflineDataset`](GameMind.Training.md#offlinedataset) — オフライン学習のデータ（.gmr から作ったサンプル）。
@@ -180,9 +311,11 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`OfflineReport`](GameMind.Training.md#offlinereport) — オフライン学習の結果。
 - [`OfflineTrainer`](GameMind.Training.md#offlinetrainer) — プレイログからの模倣学習・オフライン強化学習。
 - [`PfspWeighting`](GameMind.Training.md#pfspweighting) — PFSP の相手の選び方。
+- [`PhaseAccuracy`](GameMind.Training.md#phaseaccuracy) — 対局の進み具合（序盤・中盤・終盤）ごとの精度。
 - [`PipelineConfig`](GameMind.Training.md#pipelineconfig) — 自己対戦学習のパイプライン全体の設定。
 - [`PlayedGame<TState>`](GameMind.Training.md#playedgame-tstate) — 終わった対局：結果・手数・行動の記録・教師サンプル。
 - [`PlayerModel<TState, TAction>`](GameMind.Training.md#playermodel-tstate-taction) — 対局で手を選ぶモデル：葉をまとめて推論する評価器（ニューラルネット）か、ワーカーごとに作る評価器（ロールアウト・ヒューリスティック）と、 探索設定の組。
+- [`ProgressCallback`](GameMind.Training.md#progresscallback) — 長い処理の進み具合の通知。
 - [`Reanalyser<TState, TAction>`](GameMind.Training.md#reanalyser-tstate-taction) — Reanalyse（MuZero Reanalyse）：リプレイバッファの古いサンプルの局面を作り直し、最新のネットで探索し直して 方策教師と探索値 q を新しくする（最終結果 z はそのまま）。
 - [`RecordedSample<TState>`](GameMind.Training.md#recordedsample-tstate) — 対局中に記録した 1 局面の教師サンプル（バッファに入れる前）。
 - [`ReplayBuffer`](GameMind.Training.md#replaybuffer) — 固定長のリング状リプレイバッファ。
@@ -194,4 +327,5 @@ Unity 専用の型（`GameMind.Unity`：GameMindSettings・GameMindRunner・Game
 - [`StateEdit<TState>`](GameMind.Training.md#stateedit-tstate) — 反実仮想で試す局面の書き換え（名前と、複製を書き換える処理）。
 - [`TrainerConfig`](GameMind.Training.md#trainerconfig) — 学習（勾配の更新）の設定。
 - [`TrainingHeads`](GameMind.Training.md#trainingheads) — 学習用の補助ヘッドの並び。
+- [`TruncatedGameTarget`](GameMind.Training.md#truncatedgametarget) — 最大手数で打ち切った対局の価値教師の作り方（`SelfPlayConfig.TruncatedGames`）。
 

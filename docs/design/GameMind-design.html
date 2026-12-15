@@ -382,7 +382,7 @@ html { scroll-behavior: smooth; }
       <text x="207" y="52" class="m">参照</text>
     </svg>
   </div>
-  <p class="caption">矢印は「使う」関係で、循環はありません。Search は Neural を知らず、ニューラル評価器は Neural 層が Core の <code>IEvaluator</code> を実装して差し込みます。Explainability は探索結果とネットを読むだけです。</p>
+  <p class="caption">矢印は「使う」関係で、循環はありません。Search は Neural を知らず、ニューラル評価器は Neural 層が Core の <code>IEvaluator</code> を実装して差し込みます。Explainability は探索結果とネットを読むだけです。図にない層として、Core だけを参照する <b>Optimization</b>（数値・組み合わせ・並び順のヒューリスティック探索）、その上でバトルの数値を調整する <b>Balance</b>、LLM 連携の <b>Llm</b> があります（順番は Core ← Search / Neural / Optimization ← Training / Explainability ← Balance ← Llm ← Unity）。</p>
 
   <h3>1回のシミュレーション</h3>
   <ol class="steps">
@@ -719,6 +719,18 @@ gamemind export  runs/v3/mobile.gmm --precision int8 --schema "battle-v2" --out 
   </table></div>
   <p>説明は <code>Explanation</code> という構造化データで返し、文章化は <code>IExplanationFormatter</code> で差し替えます。ゲームの UI は数値をそのままグラフにしても、文章をヒントとして出してもよい作りです。</p>
   <p>説明の誤りを防ぐ仕組みも持ちます。LLM の解説は数値と手の名前を事実と照合し（NarrationVerifier）、合わなければ書き直させるか定型文に戻します。特徴の帰属は、モデルのランダム化・削除テスト・基準点の比較（AttributionChecks）で健全性を確かめられます。Attention Rollout は注意の流れの可視化であって出力への寄与ではないので、プレイヤーに見せる寄与には IG か Shapley を使います。<code>gamemind explain --audit</code> は場面集の各局面で、定型文の照合・別シードでの安定・期待する手・反実仮想の再現を確かめます。</p>
+
+  <h3>Optimization</h3>
+  <p>学習せずに良い組み合わせ・良い数値を探す層です。ゲームの状態を知らないので Core だけを参照し、パラメータの調整・パーティやデッキの編成・ステージの並びに同じ枠組みで使えます。詳しくは <a href="optimization.md">optimization.md</a> にまとめています。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>部品</th><th>中身</th></tr></thead>
+    <tbody>
+      <tr><td>探索空間 <code>ISearchSpace&lt;T&gt;</code></td><td>出発点・無作為・近傍・交叉・キー。<code>VectorSpace</code>（数値の組）、<code>CombinationSpace</code>（品目ごとの枚数）、<code>PermutationSpace</code>（順列）。自分の構造（編成＋技構成など）は実装して表す</td></tr>
+      <tr><td>アルゴリズム <code>IOptimizer&lt;T&gt;</code></td><td>ask / tell 形式。es（進化戦略、数値だけ）、beam（局所ビームサーチ）、sa（焼きなまし法）、ga（遺伝的アルゴリズム）、random</td></tr>
+      <tr><td>実行器 <code>NoisyOptimizer</code></td><td>回ごとに同じ種（共通乱数）で評価、回の最良を多めの対局で確かめ直し、最後に探索に使わなかった種で測り直す</td></tr>
+    </tbody>
+  </table></div>
+  <p>Balance の自動調整（<code>BalanceTuner</code>）はこの層の上に載せ替え、<code>--algorithm</code> でアルゴリズムを選べます。手の探索には Search 層に <code>BeamSearch</code> を加えました。自分の手で枝分かれし、評価の高い上位の局面だけを残して読み進めます。<code>MctsAgent</code> と共通の <code>ISearchAgent</code> で差し替えられます。1 人用のパズルや、1 ターンに何度も行動するゲームに向きます。</p>
 </section>
 
 <!-- 9 -->
@@ -759,6 +771,9 @@ gamemind export  runs/v3/mobile.gmm --precision int8 --schema "battle-v2" --out 
 │   │   ├── <span class="d">Neural/</span>        GameMind.Neural.asmdef
 │   │   ├── <span class="d">Training/</span>      GameMind.Training.asmdef
 │   │   ├── <span class="d">Explainability/</span> GameMind.Explainability.asmdef
+│   │   ├── <span class="d">Optimization/</span>  GameMind.Optimization.asmdef <span class="c"># 数値・組み合わせの探索（Core だけを参照）</span>
+│   │   ├── <span class="d">Balance/</span>       GameMind.Balance.asmdef     <span class="c"># バランスの測定・調整</span>
+│   │   ├── <span class="d">Llm/</span>           GameMind.Llm.asmdef         <span class="c"># LLM の抽象・プロンプト</span>
 │   │   └── <span class="d">Unity/</span>         GameMind.Unity.asmdef       <span class="c"># Unity 依存はここだけ</span>
 │   ├── <span class="d">Editor/</span>            GameMind.Unity.Editor.asmdef <span class="c"># GmmImporter・推論照合</span>
 │   ├── <span class="d">Samples~/</span>          <span class="c"># Gomoku / CommandBattle / Poker（Unity シーン付き）</span>

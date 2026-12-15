@@ -129,6 +129,20 @@ namespace GameMind
         public float MistakeRate { get; set; }
 
         /// <summary>
+        /// 接戦を狙う最終手の選び方（難易度調整、Minibal・OSAS 型）。null なら使わない（最善手）。
+        /// 値は自分の目標の推定勝率（0〜1）：最善手の推定勝率がこれを上回るとき、十分に読んだ手（<see cref="PlausibleVisitFraction"/>）の中から
+        /// 推定勝率が目標にいちばん近い手を選ぶ。最善手が目標を下回るときは最善手を選ぶ（わざと負けにはいかない）。
+        /// 同時手番の局面では、混合戦略の重みで「十分に考えた手」を決める。勝ちが証明された局面では使わない。
+        /// </summary>
+        public float? TargetWinRate { get; set; }
+
+        /// <summary>
+        /// <see cref="TargetWinRate"/> で選んでよい手の、訪問回数の下限（最多訪問の手に対する割合）。
+        /// 小さいほど目標に合わせやすいが、明らかな悪手が混じって手加減が見えやすくなる。
+        /// </summary>
+        public float PlausibleVisitFraction { get; set; } = 0.1f;
+
+        /// <summary>
         /// Forced Playouts（KataGo）の係数 k。0 より大きいと、PUCT のルートで訪問回数が √(k·P·N) 未満の手を優先して読む
         /// （学習時の自己対戦用。Gumbel・同時手番では使わない）。教師からは Policy Target Pruning でその分を取り除く。
         /// </summary>

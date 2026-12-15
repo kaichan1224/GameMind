@@ -1467,12 +1467,54 @@ namespace GameMind
             }
             if (best < 0) best = ChooseByVisitsOrLcb(start, count, player, simultaneous);
 
+            if (Config.TargetWinRate.HasValue && count > 1 && (simultaneous || Proof(start + best, player) != ProofStatus.Win))
+                best = ChooseNearTarget(start, count, player, best, Config.TargetWinRate.Value, simultaneous ? policy : null);
+
             if (Config.MistakeRate > 0f && count > 1 && rng.NextFloat() < Config.MistakeRate)
             {
                 // 意図的なミス：最善手以外の訪問済みの手を、訪問回数に比例して選ぶ
                 return FinalSelection.Mistake(edgeVisits, start, count, best, rng);
             }
             return best;
+        }
+
+        /// <summary>
+        /// 接戦を狙う：選んだ手の推定勝率が目標を上回るなら、十分に読んだ手（負けが証明された手を除く）の中から推定勝率が目標にいちばん近い手を選ぶ。
+        /// 同時手番（policy が null でない）は、混合戦略の重みが最大の重みの <see cref="SearchConfig.PlausibleVisitFraction"/> 以上の手から選ぶ
+        /// （手の推定勝率は相手の混合戦略に対する期待値）。
+        /// </summary>
+        private int ChooseNearTarget(int start, int count, int player, int best, float target, float[] policy)
+        {
+            int bv = edgeVisits[start + best];
+            if (bv <= 0) return best;
+            float bestRate = (edgeValueSum[start + best] / bv + 1f) * 0.5f;
+            if (bestRate <= target) return best;
+            int maxN = MaxVisits(start, count);
+            int minVisits = Math.Max(1, (int)Math.Ceiling(Config.PlausibleVisitFraction * maxN));
+            float minPolicy = 0f;
+            if (policy != null)
+            {
+                for (int i = 0; i < count; i++) minPolicy = Math.Max(minPolicy, policy[i]);
+                minPolicy *= Config.PlausibleVisitFraction;
+            }
+            int pick = best;
+            float pickGap = Math.Abs(bestRate - target);
+            for (int i = 0; i < count; i++)
+            {
+                int e = start + i;
+                int v = edgeVisits[e];
+                if (i == best || v <= 0) continue;
+                if (policy != null ? policy[i] < minPolicy : v < minVisits) continue;
+                if (policy == null && Config.UseSolver && Proof(e, player) == ProofStatus.Loss) continue;
+                float rate = (edgeValueSum[e] / v + 1f) * 0.5f;
+                float gap = Math.Abs(rate - target);
+                if (gap < pickGap || (gap == pickGap && v > edgeVisits[start + pick]))
+                {
+                    pick = i;
+                    pickGap = gap;
+                }
+            }
+            return pick;
         }
 
         private int ChooseByVisitsOrLcb(int start, int count, int player, bool simultaneous)
@@ -1801,7 +1843,7 @@ namespace GameMind
     /// インターフェース経由でルールと評価器を受け取る、使いやすい MCTS エージェント。
     /// 最高速度が必要なら、ルールを struct で実装して <see cref="Mcts{TState,TAction,TRules,TEval}"/> を直接使う。
     /// </summary>
-    public sealed class MctsAgent<TState, TAction>
+    public sealed class MctsAgent<TState, TAction> : ISearchAgent<TState, TAction>
     {
         private readonly Mcts<TState, TAction, IGameRules<TState, TAction>, IEvaluator<TState, TAction>> mcts;
 

@@ -577,6 +577,7 @@ namespace GameMind.Training
                     cfg.ForcedPlayoutsK = isFull && !sp.UseGumbel ? sp.ForcedPlayoutsK : 0f;
                     cfg.FinalTemperature = 0f;
                     cfg.MistakeRate = 0f;
+                    cfg.TargetWinRate = null;
                     cfg.ReuseTree = false;
                 }
                 arr[model] = new Mcts<TState, TAction, IGameRules<TState, TAction>, IEvaluator<TState, TAction>>(owner.game.Rules, CreateEvaluator(model), cfg);

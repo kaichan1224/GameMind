@@ -60,6 +60,7 @@ It is built for turn-based and other non-real-time games: board games, card game
 | 🔁 **Learning** | AlphaZero-style self-play (Playout Cap Randomization, Forced Playouts, Reanalyse, symmetry augmentation) · league training with SPRT gating and Elo · offline learning from recorded play · distillation to small models |
 | 🏃 **Continuous games** | Sampled continuous actions (`IActionSampler`, combined with progressive widening) · `RealtimeController`, a per-frame thinker with a decision period, action hold and a tunable reaction delay · a two-lane real-time card battle sample with explained replays |
 | 🤖 **Claude integration** | Commentary grounded only in search facts (`LlmNarrator`) · candidate moves and prior advice (`LlmActionAdvisor`) · slow-layer strategy parameters (`LlmStrategist`) · record/replay of responses for reproducibility (`CachingLlmClient`) · `GameMind.Claude` built on the official SDK |
+| 🧩 **Optimization** | Heuristic search over numbers, combinations and orderings (`VectorSpace`, `CombinationSpace`, `PermutationSpace`, or your own `ISearchSpace`) · evolution strategy, local beam search, simulated annealing, genetic algorithm and random search behind one ask/tell interface · noise-aware runner with common random numbers, confirmation games and a held-out re-measurement · balance tuning and team building on top · move-level beam search as an `ISearchAgent` alternative to MCTS |
 | 💬 **Explanations** | Natural-language explanations in English and Japanese · opponent prediction · counterfactuals ("what if my HP were half?") · Integrated Gradients, Shapley values, Attention Rollout |
 | 🎮 **Unity** | `GameMindRunner` (thinks on a worker thread, or a few ms per frame on WebGL) · `.gmm` importer that verifies inference on import · difficulty presets · play-log recorder |
 | ✅ **Safety nets** | `RulesValidator` catches shallow clones, nondeterminism and endless games · model fingerprints catch a game/model mismatch on load · bundled validation samples check inference on every platform |
@@ -197,16 +198,25 @@ flowchart BT
     Neural["Neural<br/>tensors, networks, .gmm"]
     Training["Training<br/>self-play, offline RL, leagues"]
     Explain["Explainability<br/>explanations, attribution, counterfactuals"]
+    Optimization["Optimization<br/>beam, annealing, GA, ES over parameters and combinations"]
+    Balance["Balance<br/>fairness and fun metrics, tuning"]
     Unity["Unity<br/>runner, settings, importer, recorder"]
     Search --> Core
     Neural --> Core
+    Optimization --> Core
+    Balance --> Training
+    Balance --> Explain
+    Balance --> Optimization
     Training --> Search
     Training --> Neural
     Explain --> Search
     Explain --> Neural
     Unity --> Training
     Unity --> Explain
+    Unity --> Balance
 ```
+
+The `Llm` layer (prompts and response parsing for Claude) sits between `Balance` and `Unity` and is left out of the diagram.
 
 Only the `Unity` layer references UnityEngine. Everything else is a netstandard2.1 library: no `unsafe` code, no reflection, no native code. Hot paths don't allocate; they use structure-of-arrays node pools, generic specialization of rules and evaluators, and reused buffers.
 
@@ -218,6 +228,7 @@ Only the `Unity` layer references UnityEngine. Everything else is a netstandard2
 | [API reference](docs/api/README.md) | Every public type, generated from the XML docs |
 | [Design document](docs/design/GameMind-design.html) | Goals, architecture, algorithms and the research behind them |
 | [Continuous games and Claude](docs/design/continuous-and-llm.md) (Japanese) | M8 design: action sampling, decision periods, the roles given to the LLM |
+| [Optimization](docs/design/optimization.md) (Japanese) | Search spaces, algorithms and the noise-aware runner; move-level beam search |
 | [Progress log](docs/progress.md) | What was built in each milestone, with decisions and measurements |
 | [Release procedure](docs/release/README.md) | Versioning, NuGet, OpenUPM |
 
